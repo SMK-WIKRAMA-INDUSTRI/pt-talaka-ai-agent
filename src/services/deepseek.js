@@ -117,3 +117,139 @@ export async function askDeepSeek({
 
   return reply;
 }
+
+/**
+ * Streaming version of askDeepSeek: yields complete sentences as soon as they
+ * arrive from SSE so TTS can begin speaking immediately without waiting for the
+ * entire reply. Falls back cleanly if the server returns non-streaming JSON.
+ */
+export async function askDeepSeekStream({
+  model,
+  botName,
+  honestyLevel,
+  showExactStock,
+  activePageContext,
+  contextText,
+  history,
+  onSentence,
+  signal,
+}) {
+  const cleanKey = getDeepSeekApiKey();
+  if (!cleanKey) {
+    throw new Error(
+      'API key belum diisi. Tambahkan VITE_DEEPSEEK_API_KEY di file .env lalu muat ulang halaman.'
+    );
+  }
+
+  const activeModel = (model || '').trim() || DEFAULT_MODEL;
+  const endpoint = resolveApiEndpoint(cleanKey, activeModel);
+
+  const recentHistory = (history || [])
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map(({ role, content }) => ({ role, content }));
+
+  const messages = [
+    {
+      role: 'system',
+      content: buildSystemPrompt({
+        contextText,
+        botName,
+        honestyLevel,
+        showExactStock,
+        activePageContext,
+      }),
+    },
+    ...recentHistory,
+  ];
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    signal,
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${cleanKey}`,
+    },
+    body: JSON.stringify({
+      model: activeModel,
+      messages,
+      stream: true,
+    }),
+  });
+
+  if (!response.ok) {
+    const errorText = await response.text();
+    throw new Error(describeApiError(response.status, errorText));
+  }
+
+  const contentType = response.headers.get('content-type') || '';
+  if (!contentType.includes('text/event-stream') || !response.body) {
+    const data = await response.json();
+    const reply = data?.choices?.[0]?.message?.content?.trim();
+    if (!reply) {
+      throw new Error('Respons dari API kosong. Silakan coba kirim ulang.');
+    }
+    onSentence?.(reply);
+    return reply;
+  }
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder('utf-8');
+  let sseBuffer = '';
+  let fullText = '';
+  let sentenceBuffer = '';
+
+  const flushSentences = (force = false) => {
+    // Split on sentence-ending punctuation followed by whitespace or end-of-stream
+    while (sentenceBuffer.length > 0) {
+      const match = /^([\s\S]*?[.!?]+)(?:\s+|$)([\s\S]*)$/.exec(sentenceBuffer);
+      if (match && match[1].trim().length >= 8) {
+        const sentence = match[1].trim();
+        sentenceBuffer = match[2] || '';
+        onSentence?.(sentence);
+      } else if (force) {
+        const tail = sentenceBuffer.trim();
+        sentenceBuffer = '';
+        if (tail) onSentence?.(tail);
+        break;
+      } else {
+        break;
+      }
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    sseBuffer += decoder.decode(value, { stream: true });
+
+    const lines = sseBuffer.split(/\r?\n/);
+    sseBuffer = lines.pop() || '';
+
+    for (const line of lines) {
+      const trimmed = line.trim();
+      if (!trimmed.startsWith('data:')) continue;
+      const payload = trimmed.slice(5).trim();
+      if (!payload || payload === '[DONE]') continue;
+
+      try {
+        const parsed = JSON.parse(payload);
+        const delta = parsed?.choices?.[0]?.delta?.content;
+        if (delta) {
+          fullText += delta;
+          sentenceBuffer += delta;
+          flushSentences(false);
+        }
+      } catch {
+        // Abaikan chunk SSE yang tidak valid
+      }
+    }
+  }
+
+  flushSentences(true);
+
+  const finalReply = fullText.trim();
+  if (!finalReply) {
+    throw new Error('Respons dari API kosong. Silakan coba kirim ulang.');
+  }
+  return finalReply;
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminDashboardPage from './components/AdminDashboardPage';
 import ChatCheckoutCard from './components/ChatCheckoutCard';
 import CustomerOrdersDrawer from './components/CustomerOrdersDrawer';
@@ -9,6 +9,14 @@ import PresentationPage from './components/PresentationPage';
 import PromoVideoPage from './components/PromoVideoPage';
 import TalaMascot from './components/TalaMascot';
 import VoiceCallModal from './components/VoiceCallModal';
+import SizeProfileModal from './components/SizeProfileModal';
+import OutfitBuilderModal from './components/OutfitBuilderModal';
+import {
+  buildSizeProfileContext,
+  clearSizeProfile,
+  loadSizeProfile,
+  saveSizeProfile,
+} from './lib/sizeProfile';
 import talakaLogo from './assets/talaka-logo.svg';
 import talaLoginGif from './assets/t/tala-login.gif';
 import {
@@ -22,7 +30,7 @@ import {
   cloneInitialProducts,
   findMentionedProducts,
 } from './data/talakaCatalog';
-import { askDeepSeek, hasDeepSeekApiKey } from './services/deepseek';
+import { askDeepSeek, askDeepSeekStream, hasDeepSeekApiKey } from './services/deepseek';
 import {
   hasDeepgramApiKey,
   speakIndonesianAuto,
@@ -213,6 +221,13 @@ export default function App() {
   const [tryOnBodyImage, setTryOnBodyImage] = useState(null);
   const [tryOnOutfitImage, setTryOnOutfitImage] = useState(null);
   const [tryOnNote, setTryOnNote] = useState('');
+  const [sizeProfileVersion, setSizeProfileVersion] = useState(0);
+  const sizeProfile = useMemo(() => {
+    void sizeProfileVersion;
+    return loadSizeProfile(currentUser?.username);
+  }, [currentUser?.username, sizeProfileVersion]);
+  const [showSizeProfileModal, setShowSizeProfileModal] = useState(false);
+  const [outfitBuilderProduct, setOutfitBuilderProduct] = useState(null);
 
   const chatContainerRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -387,6 +402,51 @@ export default function App() {
     }
     await loadCustomerOrdersAndNotifs();
     return order;
+  }
+
+  function handleSaveSizeProfile(nextProfile) {
+    saveSizeProfile(currentUser?.username, nextProfile);
+    setSizeProfileVersion((v) => v + 1);
+  }
+
+  function handleClearSizeProfile() {
+    clearSizeProfile(currentUser?.username);
+    setSizeProfileVersion((v) => v + 1);
+  }
+
+  function handleCheckoutOutfitBundle({
+    items,
+    discountAmount,
+    finalTotal,
+    hasBundleDiscount,
+  }) {
+    if (!Array.isArray(items) || items.length === 0) return;
+    const draft = {
+      items: items.map((it) => ({
+        sku: it.sku,
+        color: it.color,
+        size: it.size,
+        qty: it.qty || 1,
+      })),
+      customerName: currentUser?.fullName || '',
+      customerPhone: '',
+      shippingAddress: '',
+      paymentMethod: 'COD',
+    };
+    const itemListText = items
+      .map((it) => `**${it.name}** (${it.color}, ${it.size})`)
+      .join(' + ');
+    const discountNote = hasBundleDiscount
+      ? ` Diskon Outfit Bundle 10% (hemat Rp${discountAmount.toLocaleString('id-ID')}) — estimasi total bundle **Rp${finalTotal.toLocaleString('id-ID')}**.`
+      : '';
+    const msgText = `Mantap Kak! Set Outfit Builder kamu (${itemListText}) sudah siap di kartu checkout.${discountNote} Silakan lengkapi data pengiriman di bawah lalu klik **Konfirmasi & Buat Pesanan** ya! ✨\n[TALAKA_CHECKOUT]${JSON.stringify(draft)}[/TALAKA_CHECKOUT]`;
+    setMessages((prev) => [...prev, { role: 'assistant', content: msgText }]);
+    scrollToChat();
+  }
+
+  function handleAskOutfitBundleInChat(promptText) {
+    scrollToChat();
+    sendQuestion(promptText);
   }
 
   function handleQuickCheckoutFromCard(product) {
@@ -905,6 +965,10 @@ export default function App() {
         : 'Cari baju atau sepatu Talaka yang paling mirip dengan foto ini dong Kak!');
 
     const extraParts = [];
+    const sizeProfileCtx = buildSizeProfileContext(sizeProfile);
+    if (sizeProfileCtx) {
+      extraParts.push(sizeProfileCtx);
+    }
     if (maxPriceFilter) {
       extraParts.push(
         `[FILTER HARGA AKTIF: Maksimal Rp${maxPriceFilter.toLocaleString('id-ID')}. Wajib prioritaskan/rekomendasikan produk Talaka dengan harga <= Rp${maxPriceFilter.toLocaleString('id-ID')}.]`
@@ -1022,14 +1086,17 @@ export default function App() {
     }
   }
 
-  async function handleVoiceCallTurn(transcriptText) {
+  async function handleVoiceCallTurn(transcriptText, { onSentence, signal } = {}) {
     const cleanText = (transcriptText || '').trim();
     if (!cleanText) return '';
 
     if (!currentUser && guestChatCount >= GUEST_CHAT_LIMIT) {
       setShowVoiceCallModal(false);
       setShowLoginLimitModal(true);
-      return 'Batas 3 kali percobaan tamu sudah tercapai ya Kak. Silakan login dulu supaya bisa lanjut mengobrol lebih luas dengan Kak Tala.';
+      const limitMsg =
+        'Batas 3 kali percobaan tamu sudah tercapai ya Kak. Silakan login dulu supaya bisa lanjut mengobrol lebih luas dengan Kak Tala.';
+      onSentence?.(limitMsg);
+      return limitMsg;
     }
     if (!currentUser) {
       setGuestChatCount((prev) => prev + 1);
@@ -1040,11 +1107,12 @@ export default function App() {
     const budgetContext = maxPriceFilter
       ? `\n[FILTER HARGA AKTIF: Maksimal Rp${maxPriceFilter.toLocaleString('id-ID')}.]`
       : '';
+    const sizeProfileCtx = buildSizeProfileContext(sizeProfile);
 
     const userMessage = {
       role: 'user',
       content: cleanText,
-      apiContent: `${cleanText}${budgetContext}${trackingContext ? `\n\n${trackingContext}` : ''}\n\n[KONTEKS PANGGILAN SUARA: Jawab ringkas, natural, imersif, dan ramah layaknya percakapan telepon langsung maksimal 2-4 kalimat, tanpa format tabel/heading.]`,
+      apiContent: `${cleanText}${budgetContext}${sizeProfileCtx ? `\n${sizeProfileCtx}` : ''}${trackingContext ? `\n\n${trackingContext}` : ''}\n\n[KONTEKS PANGGILAN SUARA: Jawab ringkas, natural, imersif, dan ramah layaknya percakapan telepon langsung maksimal 2-4 kalimat, tanpa format tabel/heading.]`,
       fromVoice: true,
     };
 
@@ -1067,15 +1135,27 @@ export default function App() {
       content: m.apiContent || m.content,
     }));
 
-    const reply = await askDeepSeek({
-      model,
-      botName,
-      honestyLevel,
-      showExactStock,
-      activePageContext,
-      contextText,
-      history: apiHistory,
-    });
+    const reply = onSentence
+      ? await askDeepSeekStream({
+          model,
+          botName,
+          honestyLevel,
+          showExactStock,
+          activePageContext,
+          contextText,
+          history: apiHistory,
+          onSentence,
+          signal,
+        })
+      : await askDeepSeek({
+          model,
+          botName,
+          honestyLevel,
+          showExactStock,
+          activePageContext,
+          contextText,
+          history: apiHistory,
+        });
 
     const withReply = [
       ...messagesRef.current,
@@ -1198,20 +1278,23 @@ export default function App() {
         onUpdateStock={handleUpdateProductStock}
         onResetProducts={handleResetProducts}
         onAskProduct={handleAskProductFromCatalog}
+        sizeProfile={sizeProfile}
+        onOpenSizeProfile={() => setShowSizeProfileModal(true)}
+        onOpenOutfitBuilder={(product) => setOutfitBuilderProduct(product)}
       />
 
       {/* 2. Interactive CS Agent Workspace Section (High-Tech Studio) */}
       <section
         ref={chatWorkspaceRef}
         id="live-cs-agent"
-        className="w-full bg-slate-50/60 border-t border-slate-200 py-12 relative overflow-hidden"
+        className="w-full bg-slate-50/60 border-t border-slate-200 py-8 sm:py-12 relative overflow-hidden"
       >
         {/* Subtle Tech Grid in Studio */}
         <div className="absolute inset-0 bg-tech-grid opacity-50 pointer-events-none -z-10" />
 
         {/* Top Control Bar / High-Tech Console Banner */}
-        <div className="relative z-20 mx-auto max-w-5xl px-4 sm:px-6 mb-6">
-          <div className="flex flex-wrap items-center justify-between gap-4 rounded-3xl bg-white p-4 sm:p-5 border border-slate-200/90 shadow-sm">
+        <div className="relative z-20 mx-auto max-w-5xl px-3 sm:px-6 mb-4 sm:mb-6">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3 sm:gap-4 rounded-2xl sm:rounded-3xl bg-white p-3.5 sm:p-5 border border-slate-200/90 shadow-sm">
             <div className="flex items-center gap-3.5">
               <div className="relative">
                 <div className="h-11 w-11 rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shadow-md shadow-slate-900/5 p-1.5">
@@ -1338,6 +1421,25 @@ export default function App() {
                 )}
               </div>
 
+              {/* Profil Ukuran Tersimpan (Size Memory) */}
+              <button
+                type="button"
+                onClick={() => setShowSizeProfileModal(true)}
+                className={`rounded-2xl border px-3.5 py-2 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 shadow-2xs ${
+                  sizeProfile
+                    ? 'border-[#9E7B66] bg-[#FDF8F5] text-[#7F5E4A]'
+                    : 'border-slate-200 bg-white text-slate-800 hover:border-[#9E7B66]'
+                }`}
+                title="Simpan TB/BB & Preferensi Fit agar Kak Tala otomatis ingat ukuranmu"
+              >
+                <Ruler className="w-3.5 h-3.5 text-[#9E7B66]" />
+                <span>
+                  {sizeProfile
+                    ? `${sizeProfile.heightCm || '-'}cm / ${sizeProfile.weightKg || '-'}kg`
+                    : 'Ukuran Saya'}
+                </span>
+              </button>
+
               {/* Lacak Pesanan & Notif AI */}
               <button
                 type="button"
@@ -1390,35 +1492,35 @@ export default function App() {
         </div>
 
         {/* Main Centered Chat Studio */}
-        <main className="mx-auto max-w-5xl px-4 sm:px-6">
+        <main className="mx-auto max-w-5xl px-3 sm:px-6">
           {/* Chat Sandbox Playground */}
-          <section className="bg-white rounded-3xl border border-slate-200/90 shadow-md flex flex-col h-[740px] max-h-[85vh] overflow-hidden relative">
+          <section className="bg-white rounded-2xl sm:rounded-3xl border border-slate-200/90 shadow-md flex flex-col h-[calc(100dvh-6.5rem)] min-h-[520px] max-h-[820px] sm:h-[740px] sm:max-h-[85vh] overflow-hidden relative">
             {/* Header Ruang Konsultasi */}
-            <div className="flex items-center justify-between gap-3 border-b border-slate-200/80 px-5 py-3.5 bg-white/95 backdrop-blur-md z-10">
-              <div className="flex items-center gap-3">
-                <div className="relative">
-                  <div className="w-10 h-10 rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shadow-xs p-1.5">
+            <div className="flex items-center justify-between gap-2 sm:gap-3 border-b border-slate-200/80 px-3.5 sm:px-5 py-3 sm:py-3.5 bg-white/95 backdrop-blur-md z-10">
+              <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+                <div className="relative shrink-0">
+                  <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl sm:rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shadow-xs p-1.5">
                     <img src={talakaLogo} alt="Kak Tala Avatar" className="w-full h-full object-contain" />
                   </div>
                   <span className="absolute -bottom-0.5 -right-0.5 h-3 w-3 rounded-full bg-emerald-500 border-2 border-white" />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-950">
+                    <h3 className="text-sm font-bold text-slate-950 truncate">
                       {displayBotName}
                     </h3>
-                    <span className="rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-mono font-bold text-slate-700">
+                    <span className="hidden sm:inline-flex rounded-full bg-slate-100 border border-slate-200 px-2 py-0.5 text-[10px] font-mono font-bold text-slate-700">
                       AI_STYLIST
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-500 flex items-center gap-1 font-mono">
-                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                    ONLINE · Rekomendasi Ukuran Presisi TB/BB
+                  <p className="text-[11px] text-slate-500 flex items-center gap-1 font-mono truncate">
+                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="truncate">ONLINE · Presisi TB/BB</span>
                   </p>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
                 {hasDeepgramKey && (
                   <button
                     type="button"
@@ -1432,11 +1534,12 @@ export default function App() {
                       setShowVoiceCallModal(true);
                     }}
                     disabled={isSending}
-                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-2xs"
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 sm:px-3 py-2 sm:py-1.5 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition flex items-center gap-1.5 disabled:opacity-40 cursor-pointer shadow-2xs"
                     title="Hubungi Admin melalui Telepon AI"
                   >
                     <PhoneCall className="w-3.5 h-3.5 text-slate-500" />
-                    <span>Hubungi Admin</span>
+                    <span className="sm:hidden">Telepon</span>
+                    <span className="hidden sm:inline">Hubungi Admin</span>
                   </button>
                 )}
                 {hasDeepgramKey && (
@@ -2353,7 +2456,7 @@ export default function App() {
                 className="hidden"
               />
 
-              <div className="flex items-end gap-2.5">
+              <div className="flex items-end gap-2 sm:gap-2.5">
                 <div className="relative flex-1 flex items-end rounded-2xl border border-slate-200 bg-slate-50 focus-within:bg-white focus-within:border-slate-900 transition">
                   <textarea
                     ref={chatInputRef}
@@ -2383,7 +2486,7 @@ export default function App() {
                     }}
                     onKeyDown={handleKeyDown}
                     placeholder={`Tanya ${displayBotName} soal ukuran, gaya, atau upload PDF undangan/setlist...`}
-                    className="w-full bg-transparent py-2.5 px-4 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none leading-relaxed"
+                    className="w-full bg-transparent py-2.5 px-3.5 sm:px-4 text-base sm:text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none resize-none leading-relaxed"
                   />
                 </div>
 
@@ -2391,7 +2494,7 @@ export default function App() {
                   type="button"
                   onClick={handleToggleRecording}
                   disabled={isSending || isTranscribing}
-                  className={`shrink-0 h-12 w-12 rounded-2xl flex items-center justify-center transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                  className={`shrink-0 h-11 w-11 sm:h-12 sm:w-12 rounded-2xl flex items-center justify-center transition-all shadow-xs cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
                     isRecording
                       ? 'bg-rose-600 text-white hover:bg-rose-700 ring-4 ring-rose-200'
                       : 'border border-slate-200 bg-white text-slate-700 hover:border-slate-900 hover:text-slate-950'
@@ -2421,7 +2524,7 @@ export default function App() {
                     isTranscribing ||
                     (!input.trim() && !attachedImage && !attachedPdf)
                   }
-                  className="shrink-0 h-12 w-12 rounded-2xl bg-slate-900 flex items-center justify-center text-white hover:bg-black disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-all shadow-xs"
+                  className="shrink-0 h-11 w-11 sm:h-12 sm:w-12 rounded-2xl bg-slate-900 flex items-center justify-center text-white hover:bg-black disabled:bg-slate-200 disabled:text-slate-400 disabled:cursor-not-allowed cursor-pointer transition-all shadow-xs"
                   title="Kirim pesan"
                 >
                   {isSending ? (
@@ -2694,6 +2797,28 @@ export default function App() {
         onRefresh={loadCustomerOrdersAndNotifs}
         currentUser={currentUser}
         onOpenAdmin={() => navigateTo('/admin')}
+      />
+
+      {/* Modal Profil Ukuran Tersimpan (Size Memory) */}
+      <SizeProfileModal
+        key={`size-profile-${showSizeProfileModal ? 'open' : 'closed'}-${sizeProfile?.updatedAt || 'none'}`}
+        isOpen={showSizeProfileModal}
+        onClose={() => setShowSizeProfileModal(false)}
+        initialProfile={sizeProfile}
+        onSave={handleSaveSizeProfile}
+        onClear={handleClearSizeProfile}
+      />
+
+      {/* Modal Interactive Outfit Builder (Mix & Match 1 Set) */}
+      <OutfitBuilderModal
+        isOpen={Boolean(outfitBuilderProduct)}
+        onClose={() => setOutfitBuilderProduct(null)}
+        baseProduct={outfitBuilderProduct}
+        products={products}
+        sizeProfile={sizeProfile}
+        onOpenSizeProfile={() => setShowSizeProfileModal(true)}
+        onCheckoutBundle={handleCheckoutOutfitBundle}
+        onAskBundleInChat={handleAskOutfitBundleInChat}
       />
     </div>
   );

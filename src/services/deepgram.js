@@ -152,97 +152,255 @@ export function stopBrowserIndonesianSpeech() {
   }
 }
 
+export function splitSentencesForSpeech(raw) {
+  const cleaned = cleanTextForSpeech(raw);
+  if (!cleaned) return [];
+  const parts = cleaned.match(/[^.!?]+[.!?]+|[^.!?]+$/g) || [cleaned];
+  const merged = [];
+  for (const part of parts) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    if (merged.length > 0 && merged[merged.length - 1].length < 28) {
+      merged[merged.length - 1] = `${merged[merged.length - 1]} ${trimmed}`;
+    } else {
+      merged.push(trimmed);
+    }
+  }
+  return merged;
+}
+
 /**
- * Putar suara AI dengan aksen Bahasa Indonesia asli (Browser id-ID: Google Bahasa Indonesia /
- * Microsoft Gadis) dan otomatis fallback ke Deepgram Aura-2 jika voice id-ID tidak tersedia.
+ * Antrean TTS berbasis kalimat dengan prefetch paralel:
+ * Kalimat ke-1 langsung diputar begitu siap, sementara kalimat ke-2 dst
+ * sudah di-synthesize di background agar tidak ada jeda antar kalimat.
+ */
+export function createStreamingSpeechQueue({
+  onStartSpeaking,
+  onAllEnded,
+  onError,
+  preferBrowserId = false,
+} = {}) {
+  let cancelled = false;
+  let finishedInput = false;
+  let startedSpeaking = false;
+  let currentAudio = null;
+  let currentUrl = null;
+  const queue = []; // Array<{ promise: Promise<string | null>, text: string }>
+  let isPlayingLoop = false;
+
+  const cleanupCurrentAudio = () => {
+    if (currentAudio) {
+      currentAudio.onended = null;
+      currentAudio.onerror = null;
+      currentAudio.pause();
+      currentAudio = null;
+    }
+    if (currentUrl) {
+      URL.revokeObjectURL(currentUrl);
+      currentUrl = null;
+    }
+  };
+
+  const playBrowserUtterance = (sentence) =>
+    new Promise((resolve) => {
+      if (cancelled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+        resolve();
+        return;
+      }
+      loadBrowserVoices().then((voices) => {
+        if (cancelled) {
+          resolve();
+          return;
+        }
+        const idVoice = pickIndonesianBrowserVoice(voices);
+        if (!idVoice) {
+          resolve();
+          return;
+        }
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(sentence);
+        utterance.voice = idVoice;
+        utterance.lang = idVoice.lang || 'id-ID';
+        utterance.rate = 1.04;
+        utterance.pitch = 1.03;
+        utterance.onend = () => resolve();
+        utterance.onerror = () => resolve();
+        if (!startedSpeaking) {
+          startedSpeaking = true;
+          onStartSpeaking?.();
+        }
+        window.speechSynthesis.speak(utterance);
+      });
+    });
+
+  const playUrl = (url) =>
+    new Promise((resolve, reject) => {
+      if (cancelled) {
+        URL.revokeObjectURL(url);
+        resolve();
+        return;
+      }
+      const audio = new Audio(url);
+      currentAudio = audio;
+      currentUrl = url;
+
+      audio.onended = () => {
+        cleanupCurrentAudio();
+        resolve();
+      };
+      audio.onerror = () => {
+        cleanupCurrentAudio();
+        reject(new Error('Gagal memutar audio Deepgram.'));
+      };
+
+      if (!startedSpeaking) {
+        startedSpeaking = true;
+        onStartSpeaking?.();
+      }
+      audio.play().catch((err) => {
+        cleanupCurrentAudio();
+        reject(err);
+      });
+    });
+
+  const drainQueue = async () => {
+    if (isPlayingLoop) return;
+    isPlayingLoop = true;
+
+    try {
+      while (!cancelled && queue.length > 0) {
+        const item = queue.shift();
+        const url = await item.promise;
+        if (cancelled) {
+          if (url) URL.revokeObjectURL(url);
+          break;
+        }
+        if (url) {
+          try {
+            await playUrl(url);
+          } catch {
+            await playBrowserUtterance(item.text);
+          }
+        } else {
+          await playBrowserUtterance(item.text);
+        }
+      }
+
+      if (!cancelled && finishedInput && queue.length === 0) {
+        onAllEnded?.();
+      }
+    } catch (err) {
+      if (!cancelled) onError?.(err);
+    } finally {
+      isPlayingLoop = false;
+      if (!cancelled && queue.length > 0) {
+        drainQueue();
+      }
+    }
+  };
+
+  const push = (rawSentence) => {
+    if (cancelled) return;
+    const cleaned = cleanTextForSpeech(rawSentence);
+    if (!cleaned) return;
+
+    const useDeepgram = !preferBrowserId && hasDeepgramApiKey();
+    const promise = useDeepgram
+      ? synthesizeSpeechWithDeepgram(cleaned).catch(() => null)
+      : Promise.resolve(null);
+
+    queue.push({ promise, text: cleaned });
+    drainQueue();
+  };
+
+  const finish = () => {
+    finishedInput = true;
+    if (!cancelled && !isPlayingLoop && queue.length === 0) {
+      onAllEnded?.();
+    }
+  };
+
+  const cancel = () => {
+    cancelled = true;
+    cleanupCurrentAudio();
+    stopBrowserIndonesianSpeech();
+    while (queue.length > 0) {
+      const item = queue.shift();
+      item.promise.then((url) => {
+        if (url) URL.revokeObjectURL(url);
+      });
+    }
+  };
+
+  return { push, finish, cancel };
+}
+
+/**
+ * Putar suara AI dengan aksen Bahasa Indonesia asli (Deepgram Aura-2 dengan
+ * pipelining per kalimat agar respons langsung terdengar tanpa menunggu seluruh teks).
  */
 export async function speakIndonesianAuto(
   text,
   { onReady, onEnd, onError, preferBrowserId = false } = {}
 ) {
-  const cleaned = cleanTextForSpeech(text);
-  if (!cleaned) {
+  const sentences = splitSentencesForSpeech(text);
+  if (sentences.length === 0) {
     throw new Error('Tidak ada teks yang bisa dibacakan.');
   }
 
-  // Prioritaskan suara Deepgram Aura-2 yang halus & natural (tidak kaku)
-  if (!preferBrowserId && hasDeepgramApiKey()) {
-    try {
-      const audioUrl = await synthesizeSpeechWithDeepgram(cleaned);
-      const audio = new Audio(audioUrl);
-      let stopped = false;
+  if (preferBrowserId || !hasDeepgramApiKey()) {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      const voices = await loadBrowserVoices();
+      const idVoice = pickIndonesianBrowserVoice(voices);
+      if (idVoice) {
+        window.speechSynthesis.cancel();
+        const utterance = new SpeechSynthesisUtterance(sentences.join(' '));
+        utterance.voice = idVoice;
+        utterance.lang = idVoice.lang || 'id-ID';
+        utterance.rate = 1.03;
+        utterance.pitch = 1.04;
 
-      const cleanup = () => {
-        URL.revokeObjectURL(audioUrl);
-      };
-
-      audio.onended = () => {
-        if (stopped) return;
-        stopped = true;
-        cleanup();
-        onEnd?.();
-      };
-      audio.onerror = () => {
-        if (stopped) return;
-        stopped = true;
-        cleanup();
-        onError?.(new Error('Gagal memutar audio Deepgram.'));
-      };
-
-      onReady?.();
-      await audio.play();
-
-      return {
-        mode: 'deepgram',
-        cancel: () => {
-          stopped = true;
-          audio.pause();
-          cleanup();
-        },
-      };
-    } catch {
-      // Lanjut fallback ke voice browser id-ID jika Deepgram gagal
-    }
-  }
-
-  if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-    const voices = await loadBrowserVoices();
-    const idVoice = pickIndonesianBrowserVoice(voices);
-    if (idVoice) {
-      window.speechSynthesis.cancel();
-      const utterance = new SpeechSynthesisUtterance(cleaned);
-      utterance.voice = idVoice;
-      utterance.lang = idVoice.lang || 'id-ID';
-      utterance.rate = 1.03;
-      utterance.pitch = 1.04;
-
-      let finished = false;
-      utterance.onend = () => {
-        if (finished) return;
-        finished = true;
-        onEnd?.();
-      };
-      utterance.onerror = (ev) => {
-        if (finished) return;
-        finished = true;
-        if (ev?.error === 'interrupted' || ev?.error === 'canceled') {
-          onEnd?.();
-          return;
-        }
-        onError?.(new Error('Gagal memutar suara Bahasa Indonesia.'));
-      };
-
-      onReady?.();
-      window.speechSynthesis.speak(utterance);
-      return {
-        mode: 'browser-id',
-        cancel: () => {
+        let finished = false;
+        utterance.onend = () => {
+          if (finished) return;
           finished = true;
-          window.speechSynthesis.cancel();
-        },
-      };
+          onEnd?.();
+        };
+        utterance.onerror = (ev) => {
+          if (finished) return;
+          finished = true;
+          if (ev?.error === 'interrupted' || ev?.error === 'canceled') {
+            onEnd?.();
+            return;
+          }
+          onError?.(new Error('Gagal memutar suara Bahasa Indonesia.'));
+        };
+
+        onReady?.();
+        window.speechSynthesis.speak(utterance);
+        return {
+          mode: 'browser-id',
+          cancel: () => {
+            finished = true;
+            window.speechSynthesis.cancel();
+          },
+        };
+      }
     }
   }
 
-  throw new Error('Tidak ada layanan suara yang tersedia.');
+  const speechQueue = createStreamingSpeechQueue({
+    onStartSpeaking: () => onReady?.(),
+    onAllEnded: () => onEnd?.(),
+    onError: (err) => onError?.(err),
+    preferBrowserId,
+  });
+
+  sentences.forEach((s) => speechQueue.push(s));
+  speechQueue.finish();
+
+  return {
+    mode: 'deepgram-pipelined',
+    cancel: speechQueue.cancel,
+  };
 }

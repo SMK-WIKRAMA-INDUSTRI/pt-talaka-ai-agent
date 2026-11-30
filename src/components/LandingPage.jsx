@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
-import { Package, Cpu } from 'lucide-react';
+import { Package, Cpu, Menu, X } from 'lucide-react';
 import ShoeShowcase from './ShoeShowcase';
 import ProductCatalogSection from './ProductCatalogSection';
 import FeaturePhoneShowcase from './FeaturePhoneShowcase';
@@ -25,8 +25,12 @@ export default function LandingPage({
   onUpdateStock,
   onResetProducts,
   onAskProduct,
+  sizeProfile,
+  onOpenSizeProfile,
+  onOpenOutfitBuilder,
 }) {
   const [isScrolled, setIsScrolled] = useState(false);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const rootRef          = useRef(null);
   const navRef           = useRef(null);
   const navLogoRef       = useRef(null);
@@ -114,10 +118,10 @@ export default function LandingPage({
       <div className="absolute top-[800px] right-0 w-[500px] h-[500px] bg-[#9E7B66]/5 blur-3xl rounded-full pointer-events-none -z-10" />
 
       {/* ═══════════════════════════ 1. NAVBAR (GSAP Morph: Snug Flush Top → Compact Floating Glass Pill) ═══════════════════════════ */}
-      <header className="fixed top-0 left-0 right-0 z-50 flex justify-center px-3 pointer-events-none">
+      <header className="fixed top-0 left-0 right-0 z-50 flex flex-col items-center px-3 pointer-events-none">
         <nav
           ref={navRef}
-          className="pointer-events-auto inline-flex w-fit max-w-full items-center gap-6 border backdrop-blur-2xl backdrop-saturate-150 will-change-transform"
+          className="pointer-events-auto inline-flex w-full sm:w-fit max-w-full items-center justify-between sm:justify-start gap-2 sm:gap-6 border backdrop-blur-2xl backdrop-saturate-150 will-change-transform"
         >
           {/* Brand Logo (Khusus Logo Saja) */}
           <a
@@ -129,11 +133,11 @@ export default function LandingPage({
               ref={navLogoRef}
               src={talakaLogo}
               alt="Talaka Logo"
-              className="h-9 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
+              className="h-8 sm:h-9 w-auto object-contain transition-transform duration-200 group-hover:scale-105"
             />
           </a>
 
-          {/* Concise Links (Hanya beberapa bagian utama) */}
+          {/* Concise Links (Desktop) */}
           <div className="hidden md:flex items-center gap-4 text-xs font-semibold text-slate-600">
             <a href="#katalog-produk" className="whitespace-nowrap hover:text-slate-950 transition-colors">
               Katalog
@@ -167,7 +171,7 @@ export default function LandingPage({
               <button
                 type="button"
                 onClick={onOpenAdmin}
-                className="inline-flex items-center gap-1 rounded-full bg-[#9E7B66] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#8a6854] transition-all cursor-pointer whitespace-nowrap shadow-xs"
+                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#9E7B66] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#8a6854] transition-all cursor-pointer whitespace-nowrap shadow-xs"
                 title="Buka Dashboard Admin"
               >
                 <span>Dashboard</span>
@@ -185,7 +189,7 @@ export default function LandingPage({
             )}
 
             {currentUser ? (
-              <div className="inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 pl-2.5 pr-1.5 py-1 text-xs whitespace-nowrap">
+              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 pl-2.5 pr-1.5 py-1 text-xs whitespace-nowrap">
                 <span className="font-bold text-slate-900 max-w-[90px] truncate">
                   {currentUser.username}
                 </span>
@@ -207,7 +211,7 @@ export default function LandingPage({
                 <button
                   type="button"
                   onClick={onOpenLogin}
-                  className="inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-900 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
+                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-900 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
                 >
                   <span>Masuk</span>
                 </button>
@@ -216,14 +220,143 @@ export default function LandingPage({
 
             <button
               type="button"
-              onClick={onScrollToChat}
-              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-black transition-all cursor-pointer whitespace-nowrap"
+              onClick={() => {
+                setMobileMenuOpen(false);
+                onScrollToChat();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-black transition-all cursor-pointer whitespace-nowrap"
             >
               <Cpu className="h-3.5 w-3.5 text-[#9E7B66]" />
+              <span className="sm:hidden">Chat AI</span>
               <span className="hidden sm:inline">Chatbot</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              aria-label={mobileMenuOpen ? 'Tutup menu' : 'Buka menu'}
+              aria-expanded={mobileMenuOpen}
+              className="md:hidden relative inline-flex h-8 w-8 items-center justify-center rounded-full border border-slate-200/90 bg-white/90 text-slate-700 hover:text-slate-950 transition cursor-pointer"
+            >
+              {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
+              {unreadNotifCount > 0 && !mobileMenuOpen && (
+                <span className="absolute top-0.5 right-0.5 h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+              )}
             </button>
           </div>
         </nav>
+
+        {/* Mobile Drawer Menu */}
+        {mobileMenuOpen && (
+          <div className="pointer-events-auto md:hidden mt-4 w-full max-w-md rounded-3xl border border-slate-200/90 bg-white/95 backdrop-blur-2xl p-4 shadow-xl space-y-3">
+            <div className="grid grid-cols-3 gap-2">
+              <a
+                href="#katalog-produk"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-center text-xs font-semibold text-slate-700 hover:text-slate-950"
+              >
+                Katalog
+              </a>
+              <a
+                href="#fitur-utama"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-center text-xs font-semibold text-slate-700 hover:text-slate-950"
+              >
+                Fitur AI
+              </a>
+              <a
+                href="#manfaat-toko"
+                onClick={() => setMobileMenuOpen(false)}
+                className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3 py-2.5 text-center text-xs font-semibold text-slate-700 hover:text-slate-950"
+              >
+                Keunggulan
+              </a>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 pt-1 border-t border-slate-100">
+              {onOpenMyOrders && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenMyOrders();
+                  }}
+                  className="relative flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <Package className="h-3.5 w-3.5 text-[#9E7B66]" />
+                  <span>Pesanan</span>
+                  {unreadNotifCount > 0 && (
+                    <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                  )}
+                </button>
+              )}
+
+              {onOpenPresentation && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenPresentation();
+                  }}
+                  className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <span>Presentasi</span>
+                </button>
+              )}
+
+              {currentUser?.role === 'admin' && onOpenAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenAdmin();
+                  }}
+                  className="w-full inline-flex items-center justify-center gap-1.5 rounded-2xl bg-[#9E7B66] px-3 py-2.5 text-xs font-bold text-white cursor-pointer"
+                >
+                  <span>Dashboard Admin</span>
+                </button>
+              )}
+
+              {currentUser ? (
+                <div className="w-full flex items-center justify-between rounded-2xl border border-slate-200 bg-slate-50 px-3.5 py-2 text-xs">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-bold text-slate-900 truncate">
+                      {currentUser.username}
+                    </span>
+                    {currentUser.role === 'admin' && (
+                      <span className="rounded-full bg-[#9E7B66]/15 text-[#9E7B66] px-1.5 py-0.5 text-[9px] font-mono font-bold">
+                        ADMIN
+                      </span>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onLogout();
+                    }}
+                    className="rounded-full bg-white border border-slate-200 px-3 py-1 text-[11px] font-bold text-rose-600 cursor-pointer"
+                  >
+                    Keluar
+                  </button>
+                </div>
+              ) : (
+                onOpenLogin && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMobileMenuOpen(false);
+                      onOpenLogin();
+                    }}
+                    className="w-full inline-flex items-center justify-center rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
+                  >
+                    Masuk Akun
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+        )}
       </header>
 
       {/* Spacer for fixed top navbar so hero content starts cleanly below it */}
@@ -263,6 +396,9 @@ export default function LandingPage({
         onUpdateStock={onUpdateStock}
         onResetProducts={onResetProducts}
         onAskProduct={onAskProduct}
+        sizeProfile={sizeProfile}
+        onOpenSizeProfile={onOpenSizeProfile}
+        onOpenOutfitBuilder={onOpenOutfitBuilder}
       />
 
       {/* ═══════════════════════════ 3. INTERACTIVE PHONE FEATURE SHOWCASE ═══════════════════════════ */}

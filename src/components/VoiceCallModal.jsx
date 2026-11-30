@@ -20,10 +20,10 @@ import talaTeleponMenyapa from '../assets/telpon/tala-telepon-menyapa.gif';
 import talaTeleponMintaMaaf from '../assets/telpon/tala-telepon-minta-maaf.gif';
 import talaTeleponSenang from '../assets/telpon/tala-telepon-senang.gif';
 import {
+  createStreamingSpeechQueue,
   hasDeepgramApiKey,
   speakIndonesianAuto,
   stopBrowserIndonesianSpeech,
-  synthesizeSpeechWithDeepgram,
   transcribeAudioWithDeepgram,
 } from '../services/deepgram';
 import { playCallSoundEffect } from '../services/callSound';
@@ -44,37 +44,7 @@ const CALL_STATE_ASSETS = {
   error: talaTeleponBingung,
 };
 
-const FILLER_PHRASES = [
-  'Baik Kak, tunggu sebentar dulu ya...',
-  'Oke siap Kak, sebentar ya aku cek dulu...',
-  'Siap Kak, tunggu sebentar ya...',
-];
-
-const GREETING_PAUSE_MS = 300;
-const UTTERANCE_SILENCE_MS = 1000;
-
-function getTurnReaction(transcript, reply) {
-  const userText = String(transcript || '').toLowerCase();
-  const assistantText = String(reply || '').toLowerCase();
-
-  if (/\b(halo|hai|haii|hello|helo|assalamu.?alaikum)\b/.test(userText)) {
-    return 'greeting';
-  }
-  if (
-    /\b(terima kasih|makasih|makasi|thanks|thank you)\b/.test(userText) ||
-    /\b(berhasil|sudah selesai|sudah diterima)\b/.test(userText)
-  ) {
-    return 'happy';
-  }
-  if (
-    /\b(maaf|stok.{0,20}habis|tidak tersedia|belum tersedia|di luar topik|tidak bisa membantu)\b/.test(
-      assistantText
-    )
-  ) {
-    return 'apologizing';
-  }
-  return null;
-}
+const UTTERANCE_SILENCE_MS = 650;
 
 function isClosingThanks(transcript) {
   const text = String(transcript || '').toLowerCase();
@@ -119,9 +89,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
   const waitingRef = useRef(false);
   const activeAudioRef = useRef(null);
   const activeAudioUrlRef = useRef(null);
-  const fillerAudioRef = useRef(null);
-  const fillerUrlsRef = useRef([]);
-  const fillerIndexRef = useRef(0);
+  const turnAbortRef = useRef(null);
   const startListeningRef = useRef(null);
   const partingTimerRef = useRef(null);
 
@@ -133,13 +101,6 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
     speakerOnRef.current = speakerOn;
   }, [speakerOn]);
 
-  const stopFillerAudio = useCallback(() => {
-    if (fillerAudioRef.current) {
-      fillerAudioRef.current.pause();
-      fillerAudioRef.current = null;
-    }
-  }, []);
-
   const stopBargeInDetection = useCallback(() => {
     if (bargeInRafRef.current) {
       cancelAnimationFrame(bargeInRafRef.current);
@@ -147,31 +108,11 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
     }
   }, []);
 
-  const playInstantFiller = useCallback(() => {
-    if (!isActiveRef.current) return;
-    const idx = fillerIndexRef.current % FILLER_PHRASES.length;
-    fillerIndexRef.current += 1;
-    const phrase = FILLER_PHRASES[idx];
-    setLastBotText(phrase);
-
-    if (!speakerOnRef.current) return;
-    stopFillerAudio();
-
-    const cachedUrl = fillerUrlsRef.current[idx] || fillerUrlsRef.current[0];
-    if (cachedUrl) {
-      const audio = new Audio(cachedUrl);
-      fillerAudioRef.current = audio;
-      audio.onended = () => {
-        if (fillerAudioRef.current === audio) {
-          fillerAudioRef.current = null;
-        }
-      };
-      audio.play().catch(() => {});
-    }
-  }, [stopFillerAudio]);
-
   const stopPlayback = useCallback(() => {
-    stopFillerAudio();
+    if (turnAbortRef.current) {
+      turnAbortRef.current.abort();
+      turnAbortRef.current = null;
+    }
     if (activeAudioRef.current) {
       if (typeof activeAudioRef.current.cancel === 'function') {
         activeAudioRef.current.cancel();
@@ -185,7 +126,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
       activeAudioUrlRef.current = null;
     }
     stopBrowserIndonesianSpeech();
-  }, [stopFillerAudio]);
+  }, []);
 
   const startBargeInDetection = useCallback(
     (speechTurn) => {
@@ -194,6 +135,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
 
       const dataArray = new Uint8Array(analyser.frequencyBinCount);
       let voicedFrames = 0;
+      const armedAt = Date.now() + 350;
 
       const monitorVoice = () => {
         if (
@@ -203,7 +145,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
           return;
         }
 
-        if (isMutedRef.current) {
+        if (isMutedRef.current || Date.now() < armedAt) {
           bargeInRafRef.current = requestAnimationFrame(monitorVoice);
           return;
         }
@@ -216,13 +158,13 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         }
         const rms = Math.sqrt(sum / dataArray.length) * 100;
 
-        if (rms > 4) {
+        if (rms > 9) {
           voicedFrames += 1;
         } else {
           voicedFrames = 0;
         }
 
-        if (voicedFrames >= 6) {
+        if (voicedFrames >= 10) {
           stopBargeInDetection();
           speechTurnRef.current += 1;
           stopPlayback();
@@ -415,40 +357,83 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
 
       if (isActiveRef.current) {
         setCallState('transcribing');
-        playInstantFiller();
       }
       try {
         const transcript = await transcribeAudioWithDeepgram(blob);
         if (!isActiveRef.current) return;
 
-        if (isActiveRef.current) {
-          setLastUserText(transcript);
-          setCallState('thinking');
+        setLastUserText(transcript);
+        setCallState('thinking');
+
+        const speechTurn = speechTurnRef.current + 1;
+        speechTurnRef.current = speechTurn;
+        stopBargeInDetection();
+        stopPlayback();
+
+        const abortController = new AbortController();
+        turnAbortRef.current = abortController;
+        const shouldCloseAfterReply = isClosingThanks(transcript);
+
+        let speechQueue = null;
+        if (speakerOnRef.current) {
+          speechQueue = createStreamingSpeechQueue({
+            onStartSpeaking: () => {
+              if (!isActiveRef.current || speechTurnRef.current !== speechTurn) {
+                return;
+              }
+              setCallState('speaking');
+              startBargeInDetection(speechTurn);
+            },
+            onAllEnded: () => {
+              if (speechTurnRef.current !== speechTurn) return;
+              stopBargeInDetection();
+              activeAudioRef.current = null;
+              if (!isActiveRef.current) return;
+              if (shouldCloseAfterReply) {
+                beginParting();
+              } else {
+                startListeningRef.current?.();
+              }
+            },
+            onError: () => {
+              if (speechTurnRef.current !== speechTurn) return;
+              stopBargeInDetection();
+              activeAudioRef.current = null;
+              if (isActiveRef.current) startListeningRef.current?.();
+            },
+          });
+          activeAudioRef.current = { cancel: speechQueue.cancel };
         }
 
-        const reply = await onCallTurn(transcript);
-        if (!isActiveRef.current) return;
+        const reply = await onCallTurn(transcript, {
+          signal: abortController.signal,
+          onSentence: (sentence) => {
+            if (!isActiveRef.current || speechTurnRef.current !== speechTurn) {
+              return;
+            }
+            speechQueue?.push(sentence);
+          },
+        });
+
+        if (turnAbortRef.current === abortController) {
+          turnAbortRef.current = null;
+        }
+        if (!isActiveRef.current || speechTurnRef.current !== speechTurn) {
+          speechQueue?.cancel();
+          return;
+        }
 
         setLastBotText(reply);
-        const reaction = getTurnReaction(transcript, reply);
-        const shouldCloseAfterReply = isClosingThanks(transcript);
-        speakAndThen(
-          reply,
-          shouldCloseAfterReply
-            ? beginParting
-            : () => startListeningRef.current?.(),
-          {
-            reaction,
-            reactionDurationMs:
-              reaction === 'greeting'
-                ? GREETING_PAUSE_MS
-                : reaction
-                  ? 850
-                  : 0,
-          }
-        );
+
+        if (speechQueue) {
+          speechQueue.finish();
+        } else if (shouldCloseAfterReply) {
+          beginParting();
+        } else {
+          startListeningRef.current?.();
+        }
       } catch (err) {
-        if (!isActiveRef.current) return;
+        if (err?.name === 'AbortError' || !isActiveRef.current) return;
         const msg = err?.message || '';
         if (
           msg.includes('tidak terdeteksi') ||
@@ -461,14 +446,14 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
           speakAndThen(
             retryPrompt,
             () => startListeningRef.current?.(),
-            { reaction: 'confused', reactionDurationMs: 850 }
+            { reaction: 'confused' }
           );
           return;
         }
         setCallError(msg || 'Gagal memproses suara.');
         setTimeout(() => {
           if (isActiveRef.current) startListeningRef.current?.();
-        }, 1600);
+        }, 1400);
       }
     };
 
@@ -532,9 +517,10 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
   }, [
     onCallTurn,
     beginParting,
-    playInstantFiller,
     speakAndThen,
+    startBargeInDetection,
     stopBargeInDetection,
+    stopPlayback,
   ]);
 
   useEffect(() => {
@@ -582,21 +568,6 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
           analyserRef.current = analyser;
         }
 
-        // Pre-cache audio filler pendek di background agar respon "tunggu sebentar" instan 0ms
-        Promise.all(
-          FILLER_PHRASES.map((phrase) =>
-            synthesizeSpeechWithDeepgram(phrase).catch(() => null)
-          )
-        ).then((urls) => {
-          if (cancelled || !isActiveRef.current) {
-            urls.forEach((u) => {
-              if (u) URL.revokeObjectURL(u);
-            });
-            return;
-          }
-          fillerUrlsRef.current = urls;
-        });
-
         if (cancelled || !isActiveRef.current) return;
         const greeting = 'Halo!';
         setLastBotText(greeting);
@@ -622,10 +593,6 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
     return () => {
       cancelled = true;
       clearInterval(timer);
-      fillerUrlsRef.current.forEach((u) => {
-        if (u) URL.revokeObjectURL(u);
-      });
-      fillerUrlsRef.current = [];
       if (partingTimerRef.current) {
         clearTimeout(partingTimerRef.current);
         partingTimerRef.current = null;
@@ -716,10 +683,10 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
   }[callState];
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-3xl bg-slate-900 border border-white/15 text-white shadow-2xl overflow-hidden flex flex-col">
+    <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-md flex items-end sm:items-center justify-center p-2.5 sm:p-4">
+      <div className="w-full max-w-md max-h-[92dvh] overflow-y-auto rounded-3xl bg-slate-900 border border-white/15 text-white shadow-2xl flex flex-col">
         {/* Top Call Bar */}
-        <div className="px-6 pt-5 pb-3 flex items-center justify-between border-b border-white/10">
+        <div className="px-4 sm:px-6 pt-4 sm:pt-5 pb-3 flex items-center justify-between border-b border-white/10">
           <div className="flex items-center gap-2">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-400 animate-pulse" />
             <span className="text-xs font-mono font-bold tracking-wider text-emerald-300">
@@ -732,7 +699,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         </div>
 
         {/* Center Avatar & Live Audio Pulse */}
-        <div className="px-6 py-7 flex flex-col items-center text-center space-y-4">
+        <div className="px-4 sm:px-6 py-5 sm:py-7 flex flex-col items-center text-center space-y-4">
           <div className="relative flex items-center justify-center">
             <div
               style={{
@@ -809,12 +776,12 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         </div>
 
         {/* Bottom Call Controls */}
-        <div className="px-6 pb-6 pt-2 flex items-center justify-center gap-4">
+        <div className="px-4 sm:px-6 pb-5 sm:pb-6 pt-2 flex items-center justify-center gap-5 sm:gap-4">
           <button
             type="button"
             onClick={handleToggleMute}
             disabled={callState === 'parting'}
-            className={`w-12 h-12 rounded-full flex items-center justify-center border transition cursor-pointer ${
+            className={`w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border transition cursor-pointer ${
               isMuted
                 ? 'bg-amber-500/20 border-amber-400 text-amber-300'
                 : 'bg-white/10 border-white/15 text-white hover:bg-white/20'
@@ -828,7 +795,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
             type="button"
             onClick={handleHangUp}
             disabled={callState === 'parting'}
-            className="w-14 h-14 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-lg shadow-rose-900/40 transition cursor-pointer"
+            className="w-16 h-16 sm:w-14 sm:h-14 rounded-full bg-rose-600 hover:bg-rose-700 text-white flex items-center justify-center shadow-lg shadow-rose-900/40 transition cursor-pointer"
             title="Tutup Telepon"
           >
             <PhoneOff className="w-6 h-6" />
@@ -853,7 +820,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
               });
             }}
             disabled={callState === 'parting'}
-            className={`w-12 h-12 rounded-full flex items-center justify-center border transition cursor-pointer ${
+            className={`w-14 h-14 sm:w-12 sm:h-12 rounded-full flex items-center justify-center border transition cursor-pointer ${
               !speakerOn
                 ? 'bg-slate-800 border-white/15 text-slate-400'
                 : 'bg-white/10 border-white/15 text-white hover:bg-white/20'

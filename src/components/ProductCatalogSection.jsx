@@ -10,6 +10,7 @@ import {
   Package,
   Plus,
   RefreshCw,
+  Ruler,
   Shirt,
   Sliders,
   Sparkles,
@@ -19,6 +20,7 @@ import {
   formatStockStatus,
   getProductTotalStock,
 } from '../data/talakaCatalog';
+import { recommendSizeForProduct } from '../lib/sizeProfile';
 
 const CATEGORY_ORDER = ['Semua', 'Sepatu', 'Atasan', 'Bawahan', 'Outer', 'Dress', 'Aksesoris'];
 
@@ -28,6 +30,8 @@ function ProductCard({
   isAdminSimMode,
   onUpdateStock,
   onAskProduct,
+  sizeProfile,
+  onOpenOutfitBuilder,
 }) {
   const [selectedColor, setSelectedColor] = useState(product.colors[0]);
   const colorSizeMap = product.sizes[selectedColor] || {};
@@ -36,6 +40,9 @@ function ProductCard({
   const [selectedSize, setSelectedSize] = useState(sizeKeys[0] || '');
   const [showDetails, setShowDetails] = useState(false);
 
+  const recommendedSize = sizeProfile
+    ? recommendSizeForProduct(product, selectedColor, sizeProfile)
+    : null;
   const activeSize = sizeKeys.includes(selectedSize) ? selectedSize : sizeKeys[0];
   const activeQty = colorSizeMap[activeSize] ?? 0;
   const totalProductStock = getProductTotalStock(product);
@@ -315,16 +322,46 @@ function ProductCard({
           )}
         </div>
 
+        {/* Size Memory Recommendation Pill */}
+        {recommendedSize && (
+          <div className="flex items-center justify-between gap-2 rounded-xl border border-[#E6DDD4] bg-[#FDF8F5] px-3 py-1.5 text-[11px]">
+            <span className="inline-flex items-center gap-1 text-[#7F5E4A] font-semibold">
+              <Ruler className="w-3 h-3 text-[#9E7B66]" />
+              Rekomendasi TB/BB kamu:
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedSize(recommendedSize)}
+              className="rounded-lg bg-[#9E7B66] px-2 py-0.5 font-mono text-[10px] font-bold text-white hover:bg-[#7F5E4A] transition cursor-pointer"
+            >
+              Pakai {recommendedSize}
+            </button>
+          </div>
+        )}
+
         {/* Action CTA */}
         <div className="mt-auto pt-1 flex items-center gap-2">
           <button
             type="button"
-            onClick={() => onAskProduct(product, selectedColor, activeSize)}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white hover:bg-black transition cursor-pointer shadow-xs"
+            onClick={() =>
+              onAskProduct(product, selectedColor, recommendedSize || activeSize)
+            }
+            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-slate-900 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-black transition cursor-pointer shadow-xs"
           >
             <MessageCircle className="w-3.5 h-3.5 text-[#9E7B66]" />
             <span>Tanya Kak Tala</span>
           </button>
+          {onOpenOutfitBuilder && (
+            <button
+              type="button"
+              onClick={() => onOpenOutfitBuilder(product)}
+              className="inline-flex items-center justify-center gap-1 rounded-2xl border border-[#E6DDD4] bg-[#FDF8F5] px-3 py-2.5 text-xs font-bold text-[#7F5E4A] hover:border-[#9E7B66] hover:bg-[#F5EFEB] transition cursor-pointer shrink-0"
+              title="Padukan menjadi 1 set outfit lengkap (hemat 10%)"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#9E7B66]" />
+              <span>Mix</span>
+            </button>
+          )}
         </div>
       </div>
     </article>
@@ -339,6 +376,8 @@ function ProductRowCarousel({
   isAdminSimMode,
   onUpdateStock,
   onAskProduct,
+  sizeProfile,
+  onOpenOutfitBuilder,
 }) {
   const scrollRef = useRef(null);
 
@@ -391,7 +430,7 @@ function ProductRowCarousel({
       {/* Horizontal Scrollable Row */}
       <div
         ref={scrollRef}
-        className="flex gap-6 overflow-x-auto pb-4 pt-1 scroll-smooth no-scrollbar"
+        className="flex gap-4 sm:gap-6 overflow-x-auto pb-4 pt-1 scroll-smooth snap-x snap-mandatory no-scrollbar"
         style={{
           scrollbarWidth: 'none',
           msOverflowStyle: 'none',
@@ -400,7 +439,7 @@ function ProductRowCarousel({
         {items.map((product) => (
           <div
             key={product.sku}
-            className="w-[320px] sm:w-[350px] shrink-0"
+            className="w-[272px] sm:w-[350px] shrink-0 snap-start"
           >
             <ProductCard
               product={product}
@@ -408,6 +447,8 @@ function ProductRowCarousel({
               isAdminSimMode={isAdminSimMode}
               onUpdateStock={onUpdateStock}
               onAskProduct={onAskProduct}
+              sizeProfile={sizeProfile}
+              onOpenOutfitBuilder={onOpenOutfitBuilder}
             />
           </div>
         ))}
@@ -424,6 +465,9 @@ export default function ProductCatalogSection({
   onUpdateStock,
   onResetProducts,
   onAskProduct,
+  sizeProfile = null,
+  onOpenSizeProfile,
+  onOpenOutfitBuilder,
 }) {
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [isAdminSimMode, setIsAdminSimMode] = useState(false);
@@ -552,37 +596,58 @@ export default function ProductCatalogSection({
           </div>
         )}
 
-        {/* Category Filter Tabs */}
-        <div className="flex flex-wrap items-center gap-2">
-          {categories.map((cat) => {
-            const isActive = cat === selectedCategory;
-            const count =
-              cat === 'Semua'
-                ? products.length
-                : products.filter((p) => p.category === cat).length;
+        {/* Category Filter Tabs + Size Memory Trigger */}
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2">
+            {categories.map((cat) => {
+              const isActive = cat === selectedCategory;
+              const count =
+                cat === 'Semua'
+                  ? products.length
+                  : products.filter((p) => p.category === cat).length;
 
-            return (
-              <button
-                key={cat}
-                type="button"
-                onClick={() => setSelectedCategory(cat)}
-                className={`rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer border ${
-                  isActive
-                    ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
-                    : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white hover:border-slate-300'
-                }`}
-              >
-                {cat}{' '}
-                <span
-                  className={`ml-1 font-mono text-[10px] ${
-                    isActive ? 'text-slate-300' : 'text-slate-400'
+              return (
+                <button
+                  key={cat}
+                  type="button"
+                  onClick={() => setSelectedCategory(cat)}
+                  className={`rounded-full px-4 py-1.5 text-xs font-bold transition cursor-pointer border ${
+                    isActive
+                      ? 'bg-slate-900 text-white border-slate-900 shadow-xs'
+                      : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-white hover:border-slate-300'
                   }`}
                 >
-                  ({count})
-                </span>
-              </button>
-            );
-          })}
+                  {cat}{' '}
+                  <span
+                    className={`ml-1 font-mono text-[10px] ${
+                      isActive ? 'text-slate-300' : 'text-slate-400'
+                    }`}
+                  >
+                    ({count})
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {onOpenSizeProfile && (
+            <button
+              type="button"
+              onClick={onOpenSizeProfile}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer ${
+                sizeProfile
+                  ? 'border-[#9E7B66] bg-[#FDF8F5] text-[#7F5E4A]'
+                  : 'border-slate-200 bg-white text-slate-700 hover:border-[#9E7B66]'
+              }`}
+            >
+              <Ruler className="w-3.5 h-3.5 text-[#9E7B66]" />
+              <span>
+                {sizeProfile
+                  ? `Ukuran Saya: ${sizeProfile.heightCm || '-'}cm / ${sizeProfile.weightKg || '-'}kg`
+                  : 'Atur Ukuran TB/BB'}
+              </span>
+            </button>
+          )}
         </div>
 
         {/* Product Grid -> 2 Horizontal Scroll Rows (Max 10 items each) */}
@@ -601,6 +666,8 @@ export default function ProductCatalogSection({
               isAdminSimMode={canEditStock}
               onUpdateStock={onUpdateStock}
               onAskProduct={onAskProduct}
+              sizeProfile={sizeProfile}
+              onOpenOutfitBuilder={onOpenOutfitBuilder}
             />
 
             {/* Row 2: Maksimal 10 produk berikutnya (jika ada lebih dari 10 produk) */}
@@ -613,6 +680,8 @@ export default function ProductCatalogSection({
                 isAdminSimMode={canEditStock}
                 onUpdateStock={onUpdateStock}
                 onAskProduct={onAskProduct}
+                sizeProfile={sizeProfile}
+                onOpenOutfitBuilder={onOpenOutfitBuilder}
               />
             )}
           </div>
