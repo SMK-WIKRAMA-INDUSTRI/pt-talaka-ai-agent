@@ -1,6 +1,17 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { gsap } from 'gsap';
-import { Package, Cpu, Menu, X } from 'lucide-react';
+import {
+  Package,
+  Cpu,
+  Menu,
+  X,
+  ChevronDown,
+  LayoutDashboard,
+  Presentation,
+  LogOut,
+  LogIn,
+  User,
+} from 'lucide-react';
 import ShoeShowcase from './ShoeShowcase';
 import ProductCatalogSection from './ProductCatalogSection';
 import FeaturePhoneShowcase from './FeaturePhoneShowcase';
@@ -31,10 +42,22 @@ export default function LandingPage({
 }) {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const rootRef          = useRef(null);
   const navRef           = useRef(null);
   const navLogoRef       = useRef(null);
+  const accountMenuRef   = useRef(null);
   const hasMountedNavRef = useRef(false);
+
+  useEffect(() => {
+    const handleClickOutside = (e) => {
+      if (accountMenuRef.current && !accountMenuRef.current.contains(e.target)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, []);
 
   useEffect(() => {
     const handleScroll = () => {
@@ -150,78 +173,130 @@ export default function LandingPage({
             </a>
           </div>
 
-          {/* CTA Actions */}
+          {/* CTA Actions (Ringkas: 1 Dropdown Akun/Menu + 1 CTA Chatbot) */}
           <div className="flex items-center gap-1.5 shrink-0">
-            {onOpenMyOrders && (
+            {/* Desktop Account / More Dropdown */}
+            <div ref={accountMenuRef} className="relative hidden sm:block">
               <button
                 type="button"
-                onClick={onOpenMyOrders}
-                className="relative hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-900 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
-                title="Lacak progres paket & notifikasi AI"
+                onClick={() => setAccountMenuOpen((prev) => !prev)}
+                aria-expanded={accountMenuOpen}
+                className="relative inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/85 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-900 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
               >
-                <Package className="h-3.5 w-3.5 text-[#9E7B66]" />
-                <span>Pesanan</span>
+                <User className="h-3.5 w-3.5 text-[#9E7B66]" />
+                <span className="max-w-[96px] truncate">
+                  {currentUser ? currentUser.username : 'Menu'}
+                </span>
                 {unreadNotifCount > 0 && (
                   <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
                 )}
+                <ChevronDown
+                  className={`h-3.5 w-3.5 text-slate-400 transition-transform duration-200 ${
+                    accountMenuOpen ? 'rotate-180' : ''
+                  }`}
+                />
               </button>
-            )}
 
-            {currentUser?.role === 'admin' && onOpenAdmin && (
-              <button
-                type="button"
-                onClick={onOpenAdmin}
-                className="hidden sm:inline-flex items-center gap-1 rounded-full bg-[#9E7B66] px-3 py-1.5 text-xs font-bold text-white hover:bg-[#8a6854] transition-all cursor-pointer whitespace-nowrap shadow-xs"
-                title="Buka Dashboard Admin"
-              >
-                <span>Dashboard</span>
-              </button>
-            )}
+              {accountMenuOpen && (
+                <div className="absolute right-0 mt-2.5 w-56 rounded-2xl border border-slate-200/90 bg-white/95 backdrop-blur-2xl p-1.5 shadow-xl space-y-0.5 z-50">
+                  {currentUser && (
+                    <div className="px-3 py-2 border-b border-slate-100 mb-1 flex items-center justify-between gap-2">
+                      <span className="text-xs font-bold text-slate-900 truncate">
+                        {currentUser.username}
+                      </span>
+                      {currentUser.role === 'admin' && (
+                        <span className="rounded-full bg-[#9E7B66]/15 text-[#9E7B66] px-2 py-0.5 text-[9px] font-mono font-bold">
+                          ADMIN
+                        </span>
+                      )}
+                    </div>
+                  )}
 
-            {onOpenPresentation && (
-              <button
-                type="button"
-                onClick={onOpenPresentation}
-                className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-400 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
-              >
-                <span>Presentasi</span>
-              </button>
-            )}
+                  {onOpenMyOrders && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenMyOrders();
+                      }}
+                      className="w-full flex items-center justify-between rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer"
+                    >
+                      <span className="flex items-center gap-2">
+                        <Package className="h-3.5 w-3.5 text-[#9E7B66]" />
+                        Pesanan Saya
+                      </span>
+                      {unreadNotifCount > 0 && (
+                        <span className="h-2 w-2 rounded-full bg-rose-500 animate-pulse" />
+                      )}
+                    </button>
+                  )}
 
-            {currentUser ? (
-              <div className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-slate-200/90 bg-slate-50/90 pl-2.5 pr-1.5 py-1 text-xs whitespace-nowrap">
-                <span className="font-bold text-slate-900 max-w-[90px] truncate">
-                  {currentUser.username}
-                </span>
-                {currentUser.role === 'admin' && (
-                  <span className="rounded-full bg-[#9E7B66]/15 text-[#9E7B66] px-1.5 py-0.5 text-[9px] font-mono font-bold">
-                    ADMIN
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={onLogout}
-                  className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-slate-600 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 transition cursor-pointer"
-                >
-                  Keluar
-                </button>
-              </div>
-            ) : (
-              onOpenLogin && (
-                <button
-                  type="button"
-                  onClick={onOpenLogin}
-                  className="hidden sm:inline-flex items-center gap-1 rounded-full border border-slate-200/90 bg-white/80 px-3 py-1.5 text-xs font-bold text-slate-700 hover:border-slate-900 hover:text-slate-950 transition-all cursor-pointer whitespace-nowrap"
-                >
-                  <span>Masuk</span>
-                </button>
-              )
-            )}
+                  {currentUser?.role === 'admin' && onOpenAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenAdmin();
+                      }}
+                      className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[#7F5E4A] hover:bg-[#FDF8F5] transition cursor-pointer"
+                    >
+                      <LayoutDashboard className="h-3.5 w-3.5 text-[#9E7B66]" />
+                      <span>Dashboard Admin</span>
+                    </button>
+                  )}
+
+                  {onOpenPresentation && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenPresentation();
+                      }}
+                      className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer"
+                    >
+                      <Presentation className="h-3.5 w-3.5 text-slate-500" />
+                      <span>Presentasi</span>
+                    </button>
+                  )}
+
+                  <div className="pt-1 mt-1 border-t border-slate-100">
+                    {currentUser ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setAccountMenuOpen(false);
+                          onLogout();
+                        }}
+                        className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                      >
+                        <LogOut className="h-3.5 w-3.5" />
+                        <span>Keluar</span>
+                      </button>
+                    ) : (
+                      onOpenLogin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAccountMenuOpen(false);
+                            onOpenLogin();
+                          }}
+                          className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-100 transition cursor-pointer"
+                        >
+                          <LogIn className="h-3.5 w-3.5 text-[#9E7B66]" />
+                          <span>Masuk Akun</span>
+                        </button>
+                      )
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
 
             <button
               type="button"
               onClick={() => {
                 setMobileMenuOpen(false);
+                setAccountMenuOpen(false);
                 onScrollToChat();
               }}
               className="inline-flex items-center gap-1.5 rounded-full bg-slate-900 px-3 sm:px-3.5 py-1.5 text-xs font-bold text-white shadow-xs hover:bg-black transition-all cursor-pointer whitespace-nowrap"

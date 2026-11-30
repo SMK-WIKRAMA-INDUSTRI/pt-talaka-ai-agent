@@ -7,7 +7,8 @@
     "dev": "vite",
     "build": "vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "bot": "node scripts/telegram-local.js"
   },
   "dependencies": {
     "@animate-ui/react": "^2.4.6",

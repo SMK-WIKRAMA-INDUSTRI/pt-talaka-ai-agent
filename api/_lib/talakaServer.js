@@ -1,3 +1,7 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { buildDefaultTalakaKnowledge } from '../../src/data/talakaCatalog.js';
+
 const NETRA_API_URL = 'https://api.netra.sh/v1/chat/completions';
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
 const DEFAULT_MODEL = 'deepseek/deepseek-v4.1-flash';
@@ -62,7 +66,8 @@ export async function supabaseRest(path, { method = 'GET', body } = {}) {
 export async function fetchCatalogSummaryText() {
   const rows = await supabaseRest('products?select=*&order=sort_order.asc');
   if (!Array.isArray(rows) || rows.length === 0) {
-    return 'Katalog Talaka meliputi Sepatu (SNK-006, SNK-007, SNK-008) dan Apparel (KMJ-001, CLN-002, OUT-003, DRS-004, TSH-005).';
+    // Supabase belum tersambung: pakai katalog lokal yang sama dengan web
+    return buildDefaultTalakaKnowledge(false);
   }
   return rows
     .map((p) => {
@@ -81,7 +86,12 @@ export async function fetchCatalogSummaryText() {
     .join('\n');
 }
 
-export async function askKakTalaServer({ systemPrompt, userMessage, maxTokens = 450 }) {
+export async function askKakTalaServer({
+  systemPrompt,
+  userMessage,
+  history = [],
+  maxTokens = 450,
+}) {
   const { deepseekKey } = getServerConfig();
   if (!deepseekKey) {
     throw new Error('DEEPSEEK_API_KEY belum diatur di environment server.');
@@ -105,6 +115,7 @@ export async function askKakTalaServer({ systemPrompt, userMessage, maxTokens = 
       max_tokens: maxTokens,
       messages: [
         { role: 'system', content: systemPrompt },
+        ...history.map(({ role, content }) => ({ role, content })),
         { role: 'user', content: userMessage },
       ],
     }),
@@ -122,6 +133,11 @@ export async function askKakTalaServer({ systemPrompt, userMessage, maxTokens = 
 export async function lookupOrderStatusMessage(orderCodeRaw) {
   const code = String(orderCodeRaw || '').trim().toUpperCase();
   if (!code) return null;
+
+  const { supabaseUrl, supabaseKey } = getServerConfig();
+  if (!supabaseUrl || !supabaseKey) {
+    return `Fitur lacak pesanan *${code}* belum aktif karena database toko belum tersambung ya Kak. Untuk sementara, hubungi admin Talaka untuk cek status paketnya.`;
+  }
 
   const rows = await supabaseRest(
     `orders?order_code=eq.${encodeURIComponent(code)}&select=*`
@@ -157,19 +173,73 @@ export async function sendTelegramMessage(chatId, text, overrideToken = '') {
     return { sent: false, reason: 'TELEGRAM_BOT_TOKEN atau chatId belum diatur.' };
   }
 
-  const res = await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      chat_id: String(chatId).trim(),
-      text,
-      parse_mode: 'Markdown',
-    }),
-  });
+  const url = `https://api.telegram.org/bot${token}/sendMessage`;
+  // Telegram legacy Markdown pakai *tebal*, sedangkan LLM biasanya menulis **tebal**
+  const markdownText = String(text).replace(/\*\*([^*\n]+)\*\*/g, '*$1*');
+
+  const send = (body) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: String(chatId).trim(), ...body }),
+    });
+
+  let res = await send({ text: markdownText, parse_mode: 'Markdown' });
+
+  // Jika format Markdown ditolak (karakter tidak seimbang), kirim ulang sebagai teks biasa
+  if (res.status === 400) {
+    const plainText = String(text).replace(/\*\*([^*\n]+)\*\*/g, '$1');
+    res = await send({ text: plainText });
+  }
 
   if (!res.ok) {
     const errText = await res.text();
     return { sent: false, reason: `Telegram error (${res.status}): ${errText}` };
+  }
+  return { sent: true };
+}
+
+export async function sendTelegramPhoto(
+  chatId,
+  localFilePath,
+  caption = '',
+  overrideToken = ''
+) {
+  const token = (overrideToken || getServerConfig().telegramBotToken || '').trim();
+  if (!token || !chatId || !localFilePath) {
+    return { sent: false, reason: 'Parameter foto Telegram tidak lengkap.' };
+  }
+  if (!fs.existsSync(localFilePath)) {
+    return { sent: false, reason: `File gambar tidak ditemukan: ${localFilePath}` };
+  }
+
+  const fileBuffer = fs.readFileSync(localFilePath);
+  const fileName = path.basename(localFilePath);
+  const ext = path.extname(fileName).toLowerCase();
+  const mimeMap = {
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.png': 'image/png',
+    '.webp': 'image/webp',
+    '.avif': 'image/avif',
+  };
+  const blob = new Blob([fileBuffer], {
+    type: mimeMap[ext] || 'application/octet-stream',
+  });
+
+  const form = new FormData();
+  form.set('chat_id', String(chatId).trim());
+  if (caption) form.set('caption', caption);
+  form.set('photo', blob, fileName);
+
+  const res = await fetch(`https://api.telegram.org/bot${token}/sendPhoto`, {
+    method: 'POST',
+    body: form,
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    return { sent: false, reason: `Telegram sendPhoto error (${res.status}): ${errText}` };
   }
   return { sent: true };
 }

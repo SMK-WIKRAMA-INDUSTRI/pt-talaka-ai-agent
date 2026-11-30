@@ -1,10 +1,5 @@
-import {
-  askKakTalaServer,
-  fetchCatalogSummaryText,
-  lookupOrderStatusMessage,
-  sendTelegramMessage,
-  supabaseRest,
-} from './_lib/talakaServer.js';
+import { sendTelegramMessage, supabaseRest } from './_lib/talakaServer.js';
+import { buildTelegramReply } from './_lib/telegramBot.js';
 
 export default async function handler(req, res) {
   if (req.method === 'GET') {
@@ -31,35 +26,12 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, skipped: true });
     }
 
-    let replyText = '';
-
-    if (incomingText === '/start') {
-      replyText =
-        `Halo Kak ${msg?.from?.first_name || ''}! 👋\n` +
-        `Aku *Kak Tala*, AI Fashion Stylist & CS dari *Talaka.ai*.\n\n` +
-        `Kamu bisa:\n` +
-        `• Tanya ukuran TB/BB & cek stok live\n` +
-        `• Minta rekomendasi outfit jujur sesuai acara\n` +
-        `• Lacak paket dengan ketik: \`/status TLK-1234\`\n\n` +
-        `Ada yang bisa Kak Tala bantu hari ini?`;
-    } else if (/^\/status\s+/i.test(incomingText)) {
-      const code = incomingText.replace(/^\/status\s+/i, '').trim();
-      replyText = await lookupOrderStatusMessage(code);
-    } else {
-      const catalog = await fetchCatalogSummaryText();
-      const systemPrompt = [
-        'Kamu adalah Kak Tala, AI Customer Service & Teman Gaya jujur dari toko fashion Talaka.ai di Telegram.',
-        'Jawab dalam Bahasa Indonesia ramah, hangat, jujur soal proporsi TB/BB, ringkas (maks 4 kalimat), tanpa menyebut angka stok persis (cukup Tersedia / Stok Sedikit / Habis).',
-        'Jika pelanggan ingin checkout, arahkan untuk sebutkan Nama, Alamat, dan Metode Bayar atau klik checkout di web Talaka.ai.',
-        '',
-        'KATALOG LIVE TALAKA:',
-        catalog,
-      ].join('\n');
-
-      replyText = await askKakTalaServer({
-        systemPrompt,
-        userMessage: incomingText,
-      });
+    const { reply: replyText } = await buildTelegramReply({
+      incomingText,
+      firstName: msg?.from?.first_name || '',
+    });
+    if (!replyText) {
+      return res.status(200).json({ ok: true, skipped: true });
     }
 
     await supabaseRest('chat_messages', {
