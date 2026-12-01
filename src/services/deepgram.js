@@ -223,8 +223,20 @@ export function createStreamingSpeechQueue({
         utterance.lang = idVoice.lang || 'id-ID';
         utterance.rate = 1.04;
         utterance.pitch = 1.03;
-        utterance.onend = () => resolve();
-        utterance.onerror = () => resolve();
+        let settled = false;
+        const safetyTimer = setTimeout(() => {
+          if (settled) return;
+          settled = true;
+          resolve();
+        }, Math.max(2500, sentence.length * 90));
+        const finish = () => {
+          if (settled) return;
+          settled = true;
+          clearTimeout(safetyTimer);
+          resolve();
+        };
+        utterance.onend = finish;
+        utterance.onerror = finish;
         if (!startedSpeaking) {
           startedSpeaking = true;
           onStartSpeaking?.();
@@ -361,14 +373,21 @@ export async function speakIndonesianAuto(
         utterance.pitch = 1.04;
 
         let finished = false;
+        const safetyTimer = setTimeout(() => {
+          if (finished) return;
+          finished = true;
+          onEnd?.();
+        }, Math.max(2500, sentences.join(' ').length * 90));
         utterance.onend = () => {
           if (finished) return;
           finished = true;
+          clearTimeout(safetyTimer);
           onEnd?.();
         };
         utterance.onerror = (ev) => {
           if (finished) return;
           finished = true;
+          clearTimeout(safetyTimer);
           if (ev?.error === 'interrupted' || ev?.error === 'canceled') {
             onEnd?.();
             return;
@@ -382,6 +401,7 @@ export async function speakIndonesianAuto(
           mode: 'browser-id',
           cancel: () => {
             finished = true;
+            clearTimeout(safetyTimer);
             window.speechSynthesis.cancel();
           },
         };

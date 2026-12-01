@@ -1123,6 +1123,8 @@ export default function App() {
           rawText
         );
 
+      let streamedStarted = false;
+
       if (isPureGreeting) {
         reply = `Halo Kak! Aku ${displayBotName}, asisten gaya Talaka.ai. Lagi cari outfit, sneaker, atau mau cek ukuran TB/BB? Langsung ceritain aja kebutuhanmu ya! ✨`;
       } else if (currentImage?.dataUrl && hasGeminiApiKey()) {
@@ -1146,7 +1148,7 @@ export default function App() {
           showExactStock,
           maxBudget: maxPriceFilter,
         });
-        reply = await askDeepSeek({
+        reply = await askDeepSeekStream({
           model,
           botName,
           honestyLevel,
@@ -1154,18 +1156,56 @@ export default function App() {
           activePageContext: effectivePageContext,
           contextText: relevantContext,
           history: apiHistory,
+          onDelta: (partialText) => {
+            if (!partialText) return;
+            if (!streamedStarted) {
+              streamedStarted = true;
+              setMessages((prev) => [
+                ...prev,
+                {
+                  role: 'assistant',
+                  content: partialText,
+                  trackingOrder: matchedOrder || null,
+                },
+              ]);
+            } else {
+              setMessages((prev) => {
+                const copy = [...prev];
+                const last = copy[copy.length - 1];
+                if (last?.role === 'assistant') {
+                  copy[copy.length - 1] = { ...last, content: partialText };
+                }
+                return copy;
+              });
+            }
+          },
         });
       }
 
       const assistantIdx = nextHistory.length;
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: 'assistant',
-          content: reply,
-          trackingOrder: matchedOrder || null,
-        },
-      ]);
+      if (streamedStarted) {
+        setMessages((prev) => {
+          const copy = [...prev];
+          const last = copy[copy.length - 1];
+          if (last?.role === 'assistant') {
+            copy[copy.length - 1] = {
+              ...last,
+              content: reply,
+              trackingOrder: matchedOrder || null,
+            };
+          }
+          return copy;
+        });
+      } else {
+        setMessages((prev) => [
+          ...prev,
+          {
+            role: 'assistant',
+            content: reply,
+            trackingOrder: matchedOrder || null,
+          },
+        ]);
+      }
       saveChatMessageToDb({
         sessionId,
         username: activeUsername,
@@ -2186,7 +2226,7 @@ export default function App() {
               )}
 
               {/* Typing Bounce Indicator */}
-              {isSending && (
+              {isSending && messages[messages.length - 1]?.role !== 'assistant' && (
                 <div className="flex gap-3 items-end justify-start">
                   <div className="w-8 h-8 rounded-2xl bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0 shadow-2xs p-1">
                     <img src={talakaLogo} alt="Kak Tala" className="w-full h-full object-contain" />

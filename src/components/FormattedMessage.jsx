@@ -47,6 +47,7 @@ function parseInlineFormatting(text, keyPrefix) {
 export default function FormattedMessage({ content }) {
   const cleanedContent = String(content || '')
     .replace(/\[TALAKA_CHECKOUT\][\s\S]*?\[\/TALAKA_CHECKOUT\]/g, '')
+    .replace(/\[TALAKA_CHECKOUT\][\s\S]*$/g, '')
     .trim();
   const lines = cleanedContent.split('\n');
   const blocks = [];

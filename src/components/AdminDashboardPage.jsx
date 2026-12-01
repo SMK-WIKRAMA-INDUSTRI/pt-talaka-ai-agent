@@ -28,7 +28,6 @@ import { gsap } from 'gsap';
 import talakaLogo from '../assets/talaka-logo.svg';
 import AdminAnalyticsTab from './AdminAnalyticsTab';
 import AdminBotsTab from './AdminBotsTab';
-import { askDeepSeek, hasDeepSeekApiKey } from '../services/deepseek';
 import { dispatchOmnichannelMessage } from '../services/omnichannel';
 import {
   createNotificationInDb,
@@ -373,20 +372,11 @@ export default function AdminDashboardPage({
     return sortedProducts.slice(start, start + STOCK_PAGE_SIZE);
   }, [sortedProducts, safeStockPage]);
 
-  /* AI message generator for order completion */
-  async function generateAiArrivalMessage(order) {
-    const itemSummary = (order.items || []).map((i) => `${i.name} (${i.color}, ${i.size}) ×${i.qty}`).join(', ');
-    const fallbackMsg = `Halo Kak ${order.customerName}! ✨ Pesanan Talaka kamu (${order.orderCode}: ${itemSummary}) sudah sampai di alamat tujuan ya! Semoga potongan dan ukurannya pas & nyaman dipakai. Kalau butuh tips padu padan atau tukar ukuran (garansi 7 hari), langsung chat Kak Tala aja ya!`;
-    if (!hasDeepSeekApiKey()) return fallbackMsg;
-    try {
-      const reply = await askDeepSeek({
-        botName: 'Kak Tala', honestyLevel: 'seimbang', showExactStock: false,
-        activePageContext: 'notifikasi-pesanan-sampai',
-        contextText: 'Tugas khusus: Buat 1 pesan notifikasi singkat (maksimal 3 kalimat, hangat & ramah, 1 emoji) untuk mengabari pelanggan bahwa pesanan fashion Talaka mereka baru saja sampai / selesai dikirim. Ingatkan juga garansi tukar ukuran 7 hari jika ada kendala ukuran.',
-        history: [{ role: 'user', content: `Buat notifikasi pesanan sudah sampai untuk Kak ${order.customerName}, kode pesanan ${order.orderCode}, item: ${itemSummary}, alamat: ${order.shippingAddress}.` }],
-      });
-      return reply || fallbackMsg;
-    } catch { return fallbackMsg; }
+  /* Pesan notifikasi ringkas saat pesanan sampai */
+  function buildArrivalNotificationMessage(order) {
+    const firstName = String(order.customerName || 'Kak').trim().split(/\s+/)[0];
+    const dest = String(order.shippingAddress || 'alamat tujuan').trim();
+    return `Halo ${firstName}, paket ${order.orderCode} sudah sampai di ${dest}. Garansi tukar ukuran berlaku 7 hari kalau ada yang kurang pas.`;
   }
 
   async function handleUpdateStatus(nextStatus) {
@@ -401,7 +391,7 @@ export default function AdminDashboardPage({
          nextStatus === 'selesai' ? `Diterima di ${selectedOrder.shippingAddress}` :
          selectedOrder.lastLocation);
 
-      if (nextStatus === 'selesai') aiMessage = await generateAiArrivalMessage(selectedOrder);
+      if (nextStatus === 'selesai') aiMessage = buildArrivalNotificationMessage(selectedOrder);
 
       await updateOrderStatusInDb({
         orderCode: selectedOrder.orderCode, status: nextStatus,

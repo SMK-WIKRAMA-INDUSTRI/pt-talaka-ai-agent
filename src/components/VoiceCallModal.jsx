@@ -44,7 +44,7 @@ const CALL_STATE_ASSETS = {
   error: talaTeleponBingung,
 };
 
-const UTTERANCE_SILENCE_MS = 900;
+const UTTERANCE_SILENCE_MS = 750;
 const VOICE_START_RMS = 3.2;
 const VOICE_HOLD_RMS = 2.4;
 const VOICE_START_FRAMES = 3;
@@ -526,7 +526,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         setCallState('waiting');
       }
 
-      if ((hasSpoken && silenceMs > UTTERANCE_SILENCE_MS) || totalMs > 22000) {
+      if ((hasSpoken && silenceMs > UTTERANCE_SILENCE_MS) || totalMs > 12000) {
         stoppedManually = hasSpoken;
         recorder.stop();
         return;

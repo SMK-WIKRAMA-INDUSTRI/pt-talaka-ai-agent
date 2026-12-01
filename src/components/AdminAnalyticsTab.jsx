@@ -6,6 +6,9 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
+  Copy,
+  FileText,
   Globe,
   ImagePlus,
   Megaphone,
@@ -15,6 +18,7 @@ import {
   Sparkles,
   Target,
   TrendingUp,
+  Users,
   Wand2,
   X,
 } from 'lucide-react';
@@ -132,13 +136,15 @@ function formatDateTime(iso) {
 }
 
 export default function AdminAnalyticsTab({ products, orders }) {
-  const [subView, setSubView] = useState('reports');
+  const [subView, setSubView] = useState('output');
   const [reports, setReports] = useState([]);
   const [selectedReportId, setSelectedReportId] = useState('');
   const [socialTrends, setSocialTrends] = useState([]);
   const [isGenerating, setIsGenerating] = useState(false);
   const [isSendingDigest, setIsSendingDigest] = useState(false);
   const [feedbackBanner, setFeedbackBanner] = useState('');
+  const [detailModal, setDetailModal] = useState(null);
+  const [copiedModalText, setCopiedModalText] = useState(false);
 
   // Simulator Prediksi Produk State
   const [simName, setSimName] = useState('');
@@ -175,6 +181,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
 
   async function handleGenerateReportNow() {
     if (isGenerating) return;
+    setSubView('output');
     setIsGenerating(true);
     setFeedbackBanner('');
     try {
@@ -184,10 +191,16 @@ export default function AdminAnalyticsTab({ products, orders }) {
       ]);
       setSocialTrends(trends);
 
+      // Prioritaskan percakapan pelanggan asli (non-admin) untuk analisis kebutuhan pasar
+      const customerChats = recentChats.filter(
+        (c) => String(c.username || '').toLowerCase() !== 'admin'
+      );
+      const chatsForAi = customerChats.length > 0 ? customerChats : recentChats;
+
       const generated = await generateThreeDayAiReport({
         products,
         orders,
-        chatMessages: recentChats,
+        chatMessages: chatsForAi,
         socialTrends: trends,
         triggeredBy: 'manual',
       });
@@ -196,7 +209,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
       setReports((prev) => [report, ...prev]);
       setSelectedReportId(report.id);
       setFeedbackBanner(
-        `Laporan "${report.reportTitle}" berhasil dibuat dan disimpan!`
+        `Laporan "${report.reportTitle}" siap di halaman Output Analisis!`
       );
     } catch (err) {
       setFeedbackBanner(err.message || 'Gagal menjalankan analisis AI.');
@@ -336,7 +349,19 @@ export default function AdminAnalyticsTab({ products, orders }) {
         </div>
 
         <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
-          <div className="inline-flex rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-1">
+          <div className="inline-flex flex-wrap rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-1 gap-0.5">
+            <button
+              type="button"
+              onClick={() => setSubView('output')}
+              className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
+                subView === 'output'
+                  ? 'bg-slate-900 text-white'
+                  : 'text-slate-600 hover:text-slate-950'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Output Analisis</span>
+            </button>
             <button
               type="button"
               onClick={() => setSubView('reports')}
@@ -347,7 +372,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
               }`}
             >
               <BarChart3 className="w-3.5 h-3.5" />
-              <span>Laporan 3 Harian</span>
+              <span>Riwayat ({reports.length})</span>
             </button>
             <button
               type="button"
@@ -408,226 +433,397 @@ export default function AdminAnalyticsTab({ products, orders }) {
         </div>
       )}
 
-      {/* ═══════════════════ SUB-VIEW 1: LAPORAN 3 HARIAN ═══════════════════ */}
+      {/* ═══════════════════ SUB-VIEW 1: OUTPUT ANALISIS (VISUAL-FIRST + MODAL) ═══════════════════ */}
+      {subView === 'output' && (
+        <div className="space-y-4">
+          {isGenerating ? (
+            <div className="rounded-3xl bg-white border border-[#E6DDD4] p-10 text-center space-y-3 shadow-xs">
+              <RefreshCw className="w-8 h-8 text-[#9E7B66] mx-auto animate-spin" />
+              <div className="text-sm font-extrabold text-slate-950">
+                Sedang Menganalisis Data Toko &amp; Chat Pelanggan...
+              </div>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Menggabungkan chat non-admin, order aktif, stok kritis, dan tren media sosial.
+              </p>
+            </div>
+          ) : activeReport ? (
+            <div className="rounded-3xl bg-white border border-[#E6DDD4] p-5 sm:p-6 shadow-xs space-y-5">
+              {/* Compact Header */}
+              <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
+                <div className="min-w-0 flex-1 space-y-1">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <span className="inline-block rounded-full bg-[#9E7B66]/10 border border-[#9E7B66]/25 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#9E7B66]">
+                      {activeReport.periodLabel || 'LAPORAN ANALISIS AI'}
+                    </span>
+                    <span className="text-[10px] font-mono text-slate-400">
+                      {formatDateTime(activeReport.createdAt)}
+                    </span>
+                  </div>
+                  <h2 className="text-lg sm:text-xl font-black text-slate-950 truncate">
+                    {activeReport.reportTitle}
+                  </h2>
+                  {activeReport.summary && (
+                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                      <p className="text-xs text-[#4A413B] line-clamp-1 max-w-2xl">
+                        {activeReport.summary}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: activeReport.periodLabel || 'RINGKASAN EKSEKUTIF',
+                            title: activeReport.reportTitle,
+                            body: activeReport.summary,
+                            copyText: activeReport.summary,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] font-bold text-[#9E7B66] hover:underline cursor-pointer shrink-0"
+                      >
+                        <FileText className="w-3 h-3" />
+                        <span>Baca Lengkap</span>
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={handleSendDigestToAdmin}
+                  disabled={isSendingDigest}
+                  className="rounded-xl bg-slate-900 text-white px-3.5 py-2 text-xs font-bold hover:bg-black transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40 shrink-0"
+                >
+                  <Send className="w-3.5 h-3.5 text-[#D6B7A5]" />
+                  <span>{isSendingDigest ? 'Mengirim...' : 'Kirim ke Telegram / WA'}</span>
+                </button>
+              </div>
+
+              {/* 4 Compact KPI Strip Cards */}
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-3.5 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-[#9E7B66] flex items-center gap-1">
+                    <Users className="w-3 h-3" />
+                    <span>SEGMEN UTAMA</span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-950 line-clamp-1">
+                    {activeReport.targetAudience?.primarySegment || '-'}
+                  </div>
+                  <div className="text-[10px] text-slate-500">
+                    Usia {activeReport.targetAudience?.ageRange || '-'}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-3.5 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-[#9E7B66] flex items-center gap-1">
+                    <Clock className="w-3 h-3" />
+                    <span>JAM RAMAI</span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-950 line-clamp-1">
+                    {activeReport.targetAudience?.peakHours || '-'}
+                  </div>
+                  <div className="text-[10px] text-slate-500">Waktu posting &amp; promo</div>
+                </div>
+
+                <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-3.5 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-emerald-700 flex items-center gap-1">
+                    <TrendingUp className="w-3 h-3" />
+                    <span>TREN TERKUAT</span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-950 line-clamp-1">
+                    {activeReport.trendingHighlights?.[0]?.topic || '-'}
+                  </div>
+                  <div className="text-[10px] font-mono font-bold text-emerald-700">
+                    {activeReport.trendingHighlights?.[0]?.platform?.toUpperCase() || 'SOSMED'}{' '}
+                    {activeReport.trendingHighlights?.[0]?.growth || ''}
+                  </div>
+                </div>
+
+                <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-3.5 space-y-1">
+                  <div className="text-[10px] font-mono font-bold text-[#9E7B66] flex items-center gap-1">
+                    <Target className="w-3 h-3" />
+                    <span>AKSI PRIORITAS</span>
+                  </div>
+                  <div className="text-xs font-extrabold text-slate-950 line-clamp-1">
+                    {activeReport.storeInsights?.[0]?.title || '-'}
+                  </div>
+                  <div className="text-[10px] text-slate-500 line-clamp-1">
+                    {activeReport.storeInsights?.[0]?.action || '-'}
+                  </div>
+                </div>
+              </div>
+
+              {/* Sorotan Tren Media Sosial (Visual Carousel + Click-to-Modal Pills) */}
+              {activeReport.trendingHighlights?.length > 0 && (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                      <TrendingUp className="w-4 h-4 text-[#9E7B66]" />
+                      <span>Sorotan Tren Sosmed (Klik kartu untuk detail)</span>
+                    </div>
+                  </div>
+                  <TrendCoverflowCarousel items={activeReport.trendingHighlights} />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+                    {activeReport.trendingHighlights.map((tr, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: `${String(tr.platform || 'TREN').toUpperCase()} · ${tr.growth || ''}`,
+                            title: tr.topic,
+                            body: tr.keyFinding || '-',
+                            copyText: `${tr.topic} (${tr.growth}): ${tr.keyFinding}`,
+                          })
+                        }
+                        className="rounded-2xl border border-[#E6DDD4] bg-[#FAF7F4] hover:border-[#9E7B66] p-3 text-left transition cursor-pointer space-y-1"
+                      >
+                        <div className="flex items-center justify-between text-[10px] font-mono font-bold">
+                          <span className="uppercase text-[#9E7B66]">{tr.platform}</span>
+                          <span className="text-emerald-700">{tr.growth}</span>
+                        </div>
+                        <div className="text-xs font-bold text-slate-900 line-clamp-1">
+                          {tr.topic}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Compact Insight Toko & Pain Points (Click -> Modal) */}
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div className="rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 space-y-2.5">
+                  <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                    <span>Insight Toko &amp; Stok (Klik untuk detail)</span>
+                  </div>
+                  <div className="space-y-2">
+                    {(activeReport.storeInsights || []).map((ins, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: `INSIGHT · ${String(ins.type || 'TOKO').toUpperCase()}`,
+                            title: ins.title,
+                            body: ins.detail || ins.action,
+                            meta: ins.action ? `Rekomendasi Aksi: ${ins.action}` : '',
+                            copyText: `${ins.title}\n${ins.detail || ''}\nAksi: ${ins.action || ''}`,
+                          })
+                        }
+                        className="w-full text-left rounded-2xl bg-white border border-[#E6DDD4] hover:border-[#9E7B66] p-3 text-[11px] space-y-0.5 transition cursor-pointer"
+                      >
+                        <div className="font-extrabold text-[#181615] line-clamp-1">
+                          {ins.title}
+                        </div>
+                        <div className="font-semibold text-[#9E7B66] line-clamp-1">
+                          → {ins.action}
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                      <AlertTriangle className="w-4 h-4 text-amber-600" />
+                      <span>Kebutuhan &amp; Keluhan User</span>
+                    </div>
+                    {(activeReport.targetAudience?.keyPainPoints || []).length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: 'KEBUTUHAN PELANGGAN',
+                            title: activeReport.targetAudience?.primarySegment || 'Keluhan & Kebutuhan User',
+                            body: (activeReport.targetAudience?.keyPainPoints || [])
+                              .map((p, idx) => `${idx + 1}. ${p}`)
+                              .join('\n'),
+                            copyText: (activeReport.targetAudience?.keyPainPoints || []).join('\n'),
+                          })
+                        }
+                        className="text-[11px] font-bold text-[#9E7B66] hover:underline cursor-pointer"
+                      >
+                        Lihat Semua
+                      </button>
+                    )}
+                  </div>
+                  <div className="space-y-1.5">
+                    {(activeReport.targetAudience?.keyPainPoints || []).slice(0, 3).map((pt, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: 'PAIN POINT PELANGGAN',
+                            title: `Kebutuhan User #${i + 1}`,
+                            body: pt,
+                            copyText: pt,
+                          })
+                        }
+                        className="w-full text-left rounded-2xl bg-white border border-[#EDE5DC] hover:border-[#9E7B66] px-3 py-2 text-[11px] font-medium text-slate-800 line-clamp-1 transition cursor-pointer"
+                      >
+                        • {pt}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
+              {/* Strategi Promo (Compact Fan Deck + Modal Detail Buttons) */}
+              {activeReport.promoRecommendations?.length > 0 && (
+                <div className="space-y-3">
+                  <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                    <Megaphone className="w-4 h-4 text-[#9E7B66]" />
+                    <span>Strategi Promosi &amp; Bundling</span>
+                  </div>
+                  <StrategyFanDeck
+                    cards={activeReport.promoRecommendations.map((promo, i) => ({
+                      id: `promo-${i}`,
+                      meta: `${promo.channel || 'OMNICHANNEL'} · ${promo.offer || 'Promo'}`,
+                      title: promo.campaignName,
+                      blurb: promo.hookContent || promo.bundleItems,
+                      action: promo.bundleItems ? `Produk: ${promo.bundleItems}` : '',
+                    }))}
+                  />
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {activeReport.promoRecommendations.map((promo, i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() =>
+                          setDetailModal({
+                            badge: promo.channel || 'PROMO BUNDLING',
+                            title: promo.campaignName,
+                            body: promo.hookContent || promo.offer || '-',
+                            meta: `Penawaran: ${promo.offer || '-'} · Produk: ${promo.bundleItems || '-'}`,
+                            copyText: `${promo.campaignName}\n${promo.hookContent || ''}\nOffer: ${promo.offer || ''} (${promo.bundleItems || ''})`,
+                          })
+                        }
+                        className="rounded-2xl border border-[#E6DDD4] bg-[#FAF7F4] hover:border-[#9E7B66] p-3 text-left transition cursor-pointer flex items-center justify-between gap-2"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-mono font-bold text-[#9E7B66] truncate">
+                            {promo.channel || 'OMNICHANNEL'}
+                          </div>
+                          <div className="text-xs font-bold text-slate-900 truncate">
+                            {promo.campaignName}
+                          </div>
+                        </div>
+                        <span className="shrink-0 rounded-xl bg-white border border-[#E6DDD4] px-2.5 py-1 text-[10px] font-bold text-slate-700">
+                          Detail →
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="rounded-3xl bg-white border border-[#E6DDD4] p-10 text-center space-y-3">
+              <Sparkles className="w-9 h-9 text-[#9E7B66] mx-auto" />
+              <div className="text-sm font-extrabold text-slate-900">
+                Belum Ada Output Analisis
+              </div>
+              <p className="text-xs text-slate-500 max-w-md mx-auto">
+                Klik <strong>Jalankan Analisis Sekarang</strong> di kanan atas untuk langsung membaca chat pelanggan, order, stok, dan tren sosmed.
+              </p>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ═══════════════════ SUB-VIEW 2: RIWAYAT LAPORAN ═══════════════════ */}
       {subView === 'reports' && (
         <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
-          {/* History List */}
-          <div className="xl:col-span-4 space-y-2.5">
+          <div className="xl:col-span-7 space-y-2.5">
             <div className="text-[11px] font-mono font-bold text-slate-500 px-1">
-              RIWAYAT LAPORAN ({reports.length})
+              ARSIP LAPORAN ({reports.length}) · KLIK UNTUK BUKA DI OUTPUT ANALISIS
             </div>
             {reports.length === 0 ? (
-              <div className="rounded-3xl bg-white border border-[#E6DDD4] p-6 text-center space-y-2">
-                <Sparkles className="w-7 h-7 text-[#9E7B66] mx-auto" />
+              <div className="rounded-3xl bg-white border border-[#E6DDD4] p-8 text-center space-y-2">
+                <BarChart3 className="w-7 h-7 text-[#9E7B66] mx-auto" />
                 <div className="text-xs font-bold text-slate-900">
                   Belum ada laporan tersimpan
                 </div>
                 <p className="text-[11px] text-slate-500">
-                  Klik tombol <strong>Jalankan Analisis Sekarang</strong> di
-                  kanan atas untuk langsung melihat hasil analisis AI tanpa
-                  menunggu 3 hari!
+                  Klik <strong>Jalankan Analisis Sekarang</strong> untuk membuat laporan pertama.
                 </p>
               </div>
             ) : (
-              reports.map((rep) => (
-                <button
-                  key={rep.id}
-                  type="button"
-                  onClick={() => setSelectedReportId(rep.id)}
-                  className={`w-full text-left rounded-3xl border p-4 transition cursor-pointer space-y-1.5 ${
-                    activeReport?.id === rep.id
-                      ? 'bg-white border-slate-900 ring-2 ring-slate-900/10 shadow-sm'
-                      : 'bg-white border-[#E6DDD4] hover:border-slate-400'
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-mono font-bold text-slate-700">
-                      {rep.triggeredBy === 'cron_3d' ? 'AUTO 3 HARI' : 'MANUAL'}
-                    </span>
-                    <span className="text-[10px] font-mono text-slate-400">
-                      {formatDateTime(rep.createdAt)}
-                    </span>
-                  </div>
-                  <div className="text-xs font-extrabold text-slate-950">
-                    {rep.reportTitle}
-                  </div>
-                  <p className="text-[11px] text-slate-500 line-clamp-2">
-                    {rep.summary}
-                  </p>
-                </button>
-              ))
-            )}
-
-            {/* Social Trend Feed Box */}
-            <div className="rounded-3xl bg-white border border-[#E6DDD4] p-4 space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-mono font-bold text-[#9E7B66]">
-                  SINYAL TREN SOSMED AKTIF
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setSubView('apify')}
-                  className="text-[10px] font-mono font-bold text-slate-700 underline hover:text-slate-950 cursor-pointer"
-                >
-                  Sync Apify →
-                </button>
-              </div>
-              <div className="space-y-2">
-                {socialTrends.slice(0, 4).map((t) => (
-                  <div
-                    key={t.id}
-                    className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4]/80 p-2.5 space-y-1"
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {reports.map((rep) => (
+                  <button
+                    key={rep.id}
+                    type="button"
+                    onClick={() => {
+                      setSelectedReportId(rep.id);
+                      setSubView('output');
+                    }}
+                    className={`w-full text-left rounded-3xl border p-4 transition cursor-pointer space-y-1.5 ${
+                      activeReport?.id === rep.id
+                        ? 'bg-white border-slate-900 ring-2 ring-slate-900/10 shadow-sm'
+                        : 'bg-white border-[#E6DDD4] hover:border-slate-400'
+                    }`}
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`rounded-md px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
-                          PLATFORM_BADGES[t.platform] || 'bg-slate-800 text-white'
-                        }`}
-                      >
-                        {t.platform}
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[9px] font-mono font-bold text-slate-700">
+                        {rep.triggeredBy === 'cron_3d' ? 'AUTO 3 HARI' : 'MANUAL'}
                       </span>
-                      <span className="text-[10px] font-mono font-bold text-emerald-700">
-                        Score {t.engagementScore}
+                      <span className="text-[10px] font-mono text-slate-400">
+                        {formatDateTime(rep.createdAt)}
                       </span>
                     </div>
-                    <div className="text-[11px] font-bold text-slate-900">
-                      {t.topic}
+                    <div className="text-xs font-extrabold text-slate-950 line-clamp-1">
+                      {rep.reportTitle}
                     </div>
-                  </div>
+                    <p className="text-[11px] text-slate-500 line-clamp-2">
+                      {rep.summary}
+                    </p>
+                  </button>
                 ))}
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Active Report Viewer */}
-          <div className="xl:col-span-8">
-            {activeReport ? (
-              <div className="rounded-3xl bg-white border border-[#E6DDD4] p-5 sm:p-6 shadow-xs space-y-5">
-                <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-100 pb-4">
-                  <div>
-                    <span className="inline-block rounded-full bg-[#9E7B66]/10 border border-[#9E7B66]/25 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#9E7B66]">
-                      {activeReport.periodLabel || 'LAPORAN ANALISIS AI'}
+          {/* Social Trend Feed Box */}
+          <div className="xl:col-span-5 rounded-3xl bg-white border border-[#E6DDD4] p-4 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-mono font-bold text-[#9E7B66]">
+                SINYAL TREN SOSMED AKTIF
+              </span>
+              <button
+                type="button"
+                onClick={() => setSubView('apify')}
+                className="text-[10px] font-mono font-bold text-slate-700 underline hover:text-slate-950 cursor-pointer"
+              >
+                Sync Apify →
+              </button>
+            </div>
+            <div className="space-y-2">
+              {socialTrends.slice(0, 5).map((t) => (
+                <div
+                  key={t.id}
+                  className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4]/80 p-2.5 space-y-1"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span
+                      className={`rounded-md px-1.5 py-0.5 text-[9px] font-mono font-bold uppercase ${
+                        PLATFORM_BADGES[t.platform] || 'bg-slate-800 text-white'
+                      }`}
+                    >
+                      {t.platform}
                     </span>
-                    <h2 className="text-lg sm:text-xl font-black text-slate-950 mt-1">
-                      {activeReport.reportTitle}
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleSendDigestToAdmin}
-                    disabled={isSendingDigest}
-                    className="rounded-xl bg-slate-900 text-white px-3.5 py-2 text-xs font-bold hover:bg-black transition cursor-pointer flex items-center gap-1.5 disabled:opacity-40"
-                  >
-                    <Send className="w-3.5 h-3.5 text-[#D6B7A5]" />
-                    <span>
-                      {isSendingDigest
-                        ? 'Mengirim...'
-                        : 'Kirim ke Telegram / WA'}
+                    <span className="text-[10px] font-mono font-bold text-emerald-700">
+                      Score {t.engagementScore}
                     </span>
-                  </button>
-                </div>
-
-                {/* Concise Summary */}
-                {activeReport.summary && (
-                  <p className="text-xs sm:text-sm text-[#4A413B] leading-relaxed px-1">
-                    {activeReport.summary}
-                  </p>
-                )}
-
-                {/* Trending Highlights (3D Coverflow Carousel) */}
-                {activeReport.trendingHighlights?.length > 0 && (
-                  <div className="space-y-3">
-                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
-                      <TrendingUp className="w-4 h-4 text-[#9E7B66]" />
-                      <span>Sorotan Tren Media Sosial</span>
-                    </div>
-                    <TrendCoverflowCarousel items={activeReport.trendingHighlights} />
                   </div>
-                )}
-
-                {/* Target Audience & Store Insights (Balanced Equal-Height Grid) */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
-                  <div className="h-full rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 flex flex-col justify-between gap-2.5">
-                    <div className="space-y-2">
-                      <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
-                        <Target className="w-4 h-4 text-[#9E7B66]" />
-                        <span>Target Penjualan Optimal</span>
-                      </div>
-                      <div className="text-xs font-black text-[#181615]">
-                        {activeReport.targetAudience?.primarySegment || '-'}
-                      </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <span className="rounded-full bg-white border border-[#E6DDD4] px-2.5 py-0.5 text-[10px] font-bold text-[#5C4E44]">
-                          Usia: {activeReport.targetAudience?.ageRange || '-'}
-                        </span>
-                        <span className="rounded-full bg-white border border-[#E6DDD4] px-2.5 py-0.5 text-[10px] font-bold text-[#9E7B66]">
-                          Jam Ramai: {activeReport.targetAudience?.peakHours || '-'}
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {(activeReport.targetAudience?.keyPainPoints || []).map((pt, i) => (
-                        <span
-                          key={i}
-                          className="rounded-xl bg-white border border-[#EDE5DC] px-2.5 py-1 text-[11px] text-slate-700"
-                        >
-                          {pt}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="h-full rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 flex flex-col gap-2.5">
-                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                      <span>Insight Internal Toko &amp; Stok</span>
-                    </div>
-                    <div className="flex-1 flex flex-col justify-between gap-2">
-                      {(activeReport.storeInsights || []).map((ins, i) => (
-                        <div
-                          key={i}
-                          className="rounded-2xl bg-white border border-[#E6DDD4] p-3 text-[11px] space-y-1 flex-1 flex flex-col justify-center"
-                        >
-                          <div className="font-extrabold text-[#181615]">{ins.title}</div>
-                          <div className="font-semibold text-[#9E7B66]">→ {ins.action}</div>
-                        </div>
-                      ))}
-                    </div>
+                  <div className="text-[11px] font-bold text-slate-900">
+                    {t.topic}
                   </div>
                 </div>
-
-                {/* Promo Recommendations (Interactive Fan Deck) */}
-                {activeReport.promoRecommendations?.length > 0 && (
-                  <div className="space-y-3">
-                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
-                      <Megaphone className="w-4 h-4 text-[#9E7B66]" />
-                      <span>Kartu Strategi Promosi &amp; Bundling (Geser / Klik)</span>
-                    </div>
-                    <StrategyFanDeck
-                      cards={activeReport.promoRecommendations.map((promo, i) => ({
-                        id: `promo-${i}`,
-                        meta: `${promo.channel || 'OMNICHANNEL'} · ${promo.offer || 'Promo'}`,
-                        title: promo.campaignName,
-                        blurb: promo.hookContent || promo.bundleItems,
-                        action: promo.bundleItems ? `Produk: ${promo.bundleItems}` : '',
-                      }))}
-                    />
-                  </div>
-                )}
-              </div>
-            ) : (
-              <div className="rounded-3xl bg-white border border-[#E6DDD4] p-10 text-center space-y-3">
-                <BarChart3 className="w-10 h-10 text-slate-300 mx-auto" />
-                <div className="text-sm font-extrabold text-slate-900">
-                  Siap Membuat Laporan Analisis AI Pertama!
-                </div>
-                <p className="text-xs text-slate-500 max-w-md mx-auto">
-                  Klik tombol <strong>Jalankan Analisis Sekarang</strong> di atas
-                  untuk menguji output laporan 3 harian (tren sosmed, target
-                  pembeli, stok kritis, dan ide promosi).
-                </p>
-              </div>
-            )}
+              ))}
+            </div>
           </div>
         </div>
       )}
@@ -1281,6 +1477,86 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   </div>
                 ))}
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Modal Detail untuk Teks Panjang Output Analisis */}
+      {detailModal && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-2.5 sm:p-4"
+          onClick={() => {
+            setDetailModal(null);
+            setCopiedModalText(false);
+          }}
+        >
+          <div
+            className="w-full max-w-lg max-h-[85dvh] overflow-y-auto rounded-3xl bg-white border border-[#E6DDD4] p-5 sm:p-6 shadow-2xl space-y-4"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="space-y-1 min-w-0">
+                {detailModal.badge && (
+                  <span className="inline-block rounded-full bg-[#9E7B66]/10 border border-[#9E7B66]/25 px-2.5 py-0.5 text-[10px] font-mono font-bold text-[#9E7B66]">
+                    {detailModal.badge}
+                  </span>
+                )}
+                <h3 className="text-base font-black text-slate-950">
+                  {detailModal.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailModal(null);
+                  setCopiedModalText(false);
+                }}
+                aria-label="Tutup detail"
+                className="w-8 h-8 rounded-full bg-slate-100 flex items-center justify-center text-slate-600 hover:text-slate-950 cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 text-xs sm:text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+              {detailModal.body}
+            </div>
+
+            {detailModal.meta && (
+              <div className="rounded-xl bg-emerald-50 border border-emerald-200 px-3.5 py-2.5 text-xs font-semibold text-emerald-900">
+                {detailModal.meta}
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2">
+              {detailModal.copyText && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(detailModal.copyText).catch(() => {});
+                    setCopiedModalText(true);
+                    setTimeout(() => setCopiedModalText(false), 1800);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
+                >
+                  {copiedModalText ? (
+                    <Check className="w-3.5 h-3.5 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3.5 h-3.5 text-[#9E7B66]" />
+                  )}
+                  <span>{copiedModalText ? 'Tersalin' : 'Salin Teks'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setDetailModal(null);
+                  setCopiedModalText(false);
+                }}
+                className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-black cursor-pointer"
+              >
+                Tutup
+              </button>
             </div>
           </div>
         </div>

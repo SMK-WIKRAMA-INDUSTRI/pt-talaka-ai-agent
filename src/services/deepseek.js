@@ -132,6 +132,7 @@ export async function askDeepSeekStream({
   contextText,
   history,
   onSentence,
+  onDelta,
   signal,
 }) {
   const cleanKey = getDeepSeekApiKey();
@@ -236,6 +237,7 @@ export async function askDeepSeekStream({
         const delta = parsed?.choices?.[0]?.delta?.content;
         if (delta) {
           fullText += delta;
+          onDelta?.(fullText);
           sentenceBuffer += delta;
           flushSentences(false);
         }
