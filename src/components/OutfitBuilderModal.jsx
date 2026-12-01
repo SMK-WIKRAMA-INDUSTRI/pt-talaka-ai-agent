@@ -31,34 +31,41 @@ function getDefaultColor(product) {
 function getComplementaryCategories(baseCategory) {
   const cat = (baseCategory || '').toLowerCase();
   if (cat === 'sepatu') return ['Atasan', 'Bawahan'];
-  if (cat === 'atasan' || cat === 'outerwear') return ['Bawahan', 'Sepatu'];
+  if (cat === 'atasan') return ['Bawahan', 'Sepatu'];
   if (cat === 'bawahan') return ['Atasan', 'Sepatu'];
+  if (cat === 'outer' || cat === 'outerwear') return ['Atasan', 'Bawahan', 'Sepatu'];
   if (cat === 'dress' || cat === 'muslim') return ['Sepatu', 'Aksesoris'];
-  return ['Atasan', 'Sepatu'];
+  return ['Atasan', 'Bawahan', 'Sepatu'];
 }
 
 function pickInitialBundleProducts(baseProduct, allProducts) {
   if (!baseProduct || !Array.isArray(allProducts)) return [];
   const chosen = [baseProduct];
   const usedSkus = new Set([baseProduct.sku]);
+  const targetCats = getComplementaryCategories(baseProduct.category);
+  const maxItems = 1 + targetCats.length;
 
-  // 1. Prioritaskan SKU yang disebut di pairWith
+  // 1. Prioritaskan SKU yang disebut di pairWith selama kategorinya sesuai & belum terisi
   const pairText = String(baseProduct.pairWith || '');
   const skuMatches = pairText.match(/[A-Z]{2,4}-\d{3}/g) || [];
   for (const sku of skuMatches) {
-    if (chosen.length >= 3) break;
+    if (chosen.length >= maxItems) break;
     if (usedSkus.has(sku)) continue;
     const found = allProducts.find((p) => p.sku === sku);
-    if (found) {
+    if (!found) continue;
+    const foundCat = (found.category || '').toLowerCase();
+    const isTargetCat = targetCats.some((c) => c.toLowerCase() === foundCat);
+    const alreadyHasCat = chosen.some(
+      (p) => (p.category || '').toLowerCase() === foundCat
+    );
+    if (isTargetCat && !alreadyHasCat) {
       chosen.push(found);
       usedSkus.add(found.sku);
     }
   }
 
-  // 2. Lengkapi kategori komplementer hingga 3 item
-  const targetCats = getComplementaryCategories(baseProduct.category);
+  // 2. Lengkapi semua kategori komplementer (termasuk Bawahan/Celana) agar full atas-bawah
   for (const cat of targetCats) {
-    if (chosen.length >= 3) break;
     if (chosen.some((p) => (p.category || '').toLowerCase() === cat.toLowerCase())) {
       continue;
     }
@@ -70,15 +77,6 @@ function pickInitialBundleProducts(baseProduct, allProducts) {
     if (candidate) {
       chosen.push(candidate);
       usedSkus.add(candidate.sku);
-    }
-  }
-
-  // 3. Fallback jika masih < 3 item
-  for (const p of allProducts) {
-    if (chosen.length >= 3) break;
-    if (!usedSkus.has(p.sku)) {
-      chosen.push(p);
-      usedSkus.add(p.sku);
     }
   }
 

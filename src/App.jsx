@@ -75,7 +75,6 @@ import {
   RefreshCw,
   Tag,
   AlertCircle,
-  Store,
   Camera,
   Activity,
   FileText,
@@ -90,7 +89,6 @@ import {
   Truck,
   LogIn,
   ArrowRight,
-  ChevronDown,
 } from 'lucide-react';
 
 const GUEST_CHAT_LIMIT = 3;
@@ -186,8 +184,6 @@ export default function App() {
   const [isDbConnected, setIsDbConnected] = useState(false);
   const [sessionId, setSessionId] = useState(() => `sess-${Date.now()}`);
   const [activePageContext, setActivePageContext] = useState('beranda');
-  const [showPageContextMenu, setShowPageContextMenu] = useState(false);
-  const pageContextRef = useRef(null);
   const [maxPriceFilter, _setMaxPriceFilter] = useState(null);
 
   const [messages, setMessages] = useState([]);
@@ -296,17 +292,6 @@ export default function App() {
   useEffect(() => {
     writeStorage(STORAGE_KEYS.guestChatCount, String(guestChatCount));
   }, [guestChatCount]);
-
-  useEffect(() => {
-    if (!showPageContextMenu) return;
-    const handleClickOutside = (e) => {
-      if (pageContextRef.current && !pageContextRef.current.contains(e.target)) {
-        setShowPageContextMenu(false);
-      }
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showPageContextMenu]);
 
   useEffect(() => {
     try {
@@ -1347,105 +1332,6 @@ export default function App() {
             </div>
 
             <div className="flex flex-wrap items-center gap-2.5">
-              {/* Product Simulation Picker (Custom Warm Mocca Dropdown) */}
-              <div ref={pageContextRef} className="relative">
-                <button
-                  type="button"
-                  aria-label="Simulasi halaman toko"
-                  aria-expanded={showPageContextMenu}
-                  onClick={() => setShowPageContextMenu((prev) => !prev)}
-                  className={`flex items-center gap-2 rounded-2xl border px-3.5 py-2 text-xs transition cursor-pointer ${
-                    showPageContextMenu
-                      ? 'bg-white border-[#9E7B66] shadow-xs'
-                      : 'bg-[#FAF7F4] border-[#E6DDD4] hover:border-[#9E7B66]'
-                  }`}
-                >
-                  <Store className="w-3.5 h-3.5 text-[#9E7B66] shrink-0" />
-                  <span className="text-[11px] font-mono font-semibold text-[#8C7B6E] hidden md:inline">
-                    PAGE_CONTEXT:
-                  </span>
-                  <span className="font-bold text-[#181615] max-w-[150px] sm:max-w-[190px] truncate">
-                    {activePageContext === 'beranda' ? 'Beranda Toko' : activePageContext}
-                  </span>
-                  <ChevronDown
-                    className={`w-3.5 h-3.5 text-[#9E7B66] shrink-0 transition-transform duration-200 ${
-                      showPageContextMenu ? 'rotate-180' : ''
-                    }`}
-                  />
-                </button>
-
-                {showPageContextMenu && (
-                  <div className="absolute right-0 sm:left-0 mt-2 w-80 max-w-[90vw] rounded-3xl bg-white border border-[#E6DDD4] shadow-[0_20px_50px_rgba(24,22,21,0.14)] overflow-hidden z-50">
-                    <div className="bg-[#FDF8F5] border-b border-[#EDE5DC] px-4 py-2.5 flex items-center justify-between">
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#9E7B66]">
-                        Konteks Halaman Toko
-                      </span>
-                      <span className="text-[10px] font-mono text-[#8C7B6E]">
-                        {products.length + 1} pilihan
-                      </span>
-                    </div>
-                    <div className="max-h-64 overflow-y-auto p-1.5 space-y-0.5">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActivePageContext('beranda');
-                          setShowPageContextMenu(false);
-                        }}
-                        className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs transition cursor-pointer ${
-                          activePageContext === 'beranda'
-                            ? 'bg-[#F5EDE7] text-[#181615] font-bold'
-                            : 'text-[#4A413B] hover:bg-[#FAF7F4]'
-                        }`}
-                      >
-                        <div className="flex items-center gap-2 min-w-0">
-                          <Store className="w-3.5 h-3.5 text-[#9E7B66] shrink-0" />
-                          <span className="truncate">Beranda Toko</span>
-                        </div>
-                        {activePageContext === 'beranda' && (
-                          <Check className="w-3.5 h-3.5 text-[#9E7B66] shrink-0" />
-                        )}
-                      </button>
-
-                      {products.map((p) => {
-                        const ctxVal = `${p.name} (${p.sku})`;
-                        const isSelected = activePageContext === ctxVal;
-                        return (
-                          <button
-                            key={p.sku}
-                            type="button"
-                            onClick={() => {
-                              setActivePageContext(ctxVal);
-                              setShowPageContextMenu(false);
-                            }}
-                            className={`w-full flex items-center justify-between gap-2 rounded-2xl px-3 py-2 text-left text-xs transition cursor-pointer ${
-                              isSelected
-                                ? 'bg-[#F5EDE7] text-[#181615] font-bold'
-                                : 'text-[#4A413B] hover:bg-[#FAF7F4]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className={`shrink-0 rounded-lg px-1.5 py-0.5 text-[10px] font-mono font-bold ${
-                                  isSelected
-                                    ? 'bg-[#9E7B66] text-white'
-                                    : 'bg-[#FAF7F4] border border-[#E6DDD4] text-[#9E7B66]'
-                                }`}
-                              >
-                                {p.sku}
-                              </span>
-                              <span className="truncate">{p.name}</span>
-                            </div>
-                            {isSelected && (
-                              <Check className="w-3.5 h-3.5 text-[#9E7B66] shrink-0" />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-              </div>
-
               {/* Profil Ukuran Tersimpan (Size Memory) */}
               <button
                 type="button"

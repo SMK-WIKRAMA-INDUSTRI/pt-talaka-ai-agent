@@ -1,4 +1,8 @@
 import { askDeepSeek, hasDeepSeekApiKey } from './deepseek';
+import {
+  analyzeProductDesignWithVision,
+  hasGeminiApiKey,
+} from './gemini';
 
 function safeParseJsonObject(rawText) {
   const cleaned = String(rawText || '')
@@ -213,15 +217,42 @@ export async function simulateProductPrediction({
   category = 'Atasan',
   price = 250000,
   targetNotes = '',
+  productImageDataUrl = '',
   products = [],
   socialTrends = [],
 }) {
-  const cleanName = (productName || '').trim();
+  const cleanName = (productName || '').trim() || 'Produk Baru Talaka';
   const numericPrice = Math.max(50000, Number(price) || 250000);
+
+  let visualReview = null;
+  if (productImageDataUrl && hasGeminiApiKey()) {
+    try {
+      visualReview = await analyzeProductDesignWithVision({
+        imageDataUrl: productImageDataUrl,
+        productName: cleanName,
+        category,
+        price: numericPrice,
+        targetNotes,
+      });
+    } catch (err) {
+      visualReview = {
+        visualScore: null,
+        visualVerdict: 'Gagal Analisis Foto',
+        detectedStyle: '',
+        visualSummary:
+          err?.message ||
+          'Foto belum bisa dianalisis oleh Gemini Vision. Prediksi tetap dihitung dari data teks.',
+        visualPros: [],
+        visualImprovements: [],
+      };
+    }
+  }
 
   const fallback = {
     productName: cleanName,
-    demandScore: 81,
+    demandScore: visualReview?.visualScore
+      ? Math.round(visualReview.visualScore * 0.6 + 32)
+      : 81,
     verdict: 'Potensial Tinggi',
     estimatedMonthlyUnits: '40 – 65 pcs / bulan',
     estimatedMonthlyRevenue: `Rp${(numericPrice * 40).toLocaleString('id-ID')} – Rp${(numericPrice * 65).toLocaleString('id-ID')}`,
@@ -240,9 +271,10 @@ export async function simulateProductPrediction({
       `Pre-order / early-bird diskon 10% khusus member yang login di Talaka.ai.`,
       `Broadcast WhatsApp & Telegram ke pelanggan yang pernah konsultasi kategori ${category}.`,
     ],
+    visualReview,
   };
 
-  if (!hasDeepSeekApiKey() || !cleanName) return fallback;
+  if (!hasDeepSeekApiKey()) return fallback;
 
   const systemGuide = [
     'Kamu adalah AI Product Forecasting & Merchandising Analyst untuk brand fashion Indonesia Talaka.ai.',
@@ -278,6 +310,16 @@ export async function simulateProductPrediction({
               kategori: category,
               hargaRencana: numericPrice,
               catatan: targetNotes,
+              penilaianVisualDariFoto: visualReview
+                ? {
+                    skorVisual: visualReview.visualScore,
+                    verdictVisual: visualReview.visualVerdict,
+                    gayaTerdeteksi: visualReview.detectedStyle,
+                    ringkasanVisual: visualReview.visualSummary,
+                    kelebihan: visualReview.visualPros,
+                    saranPerbaikan: visualReview.visualImprovements,
+                  }
+                : null,
             },
             katalogEksisting: products.map((p) => `${p.name} (${p.priceFormatted})`),
             trenSosmedAktif: socialTrends.slice(0, 5).map((t) => `${t.platform}: ${t.topic}`),
@@ -294,6 +336,7 @@ export async function simulateProductPrediction({
       ...parsed,
       productName: cleanName,
       demandScore: Math.max(10, Math.min(99, Math.round(parsed.demandScore))),
+      visualReview,
     };
   } catch {
     return fallback;

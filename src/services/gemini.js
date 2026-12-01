@@ -255,3 +255,123 @@ export async function searchCatalogByPhoto({
 
   return text;
 }
+
+/**
+ * Menilai foto desain/produk baju untuk Simulator Prediksi Produk di Admin Analytics.
+ * Mengembalikan skor visual, verdict kelayakan jual, kelebihan, dan saran perbaikan.
+ */
+export async function analyzeProductDesignWithVision({
+  imageDataUrl,
+  productName = '',
+  category = 'Atasan',
+  price = 250000,
+  targetNotes = '',
+}) {
+  const apiKey = getGeminiApiKey();
+  if (!apiKey) {
+    throw new Error(
+      'API key Gemini belum diisi. Tambahkan VITE_GEMINI_API_KEY di file .env.'
+    );
+  }
+
+  const imagePart = dataUrlToInlinePart(imageDataUrl);
+  const prompt = [
+    'Kamu adalah Creative Director & Fashion Merchandising Analyst untuk brand fashion Indonesia Talaka.ai.',
+    'Admin toko mengunggah foto rancangan / sampel produk yang ingin dijual:',
+    productName ? `- Nama Produk: ${productName}` : '',
+    `- Kategori: ${category}`,
+    `- Rencana Harga: Rp${Number(price || 250000).toLocaleString('id-ID')}`,
+    targetNotes ? `- Catatan: ${targetNotes}` : '',
+    '',
+    'Tugasmu: Evaluasi secara jujur apakah baju/produk di foto ini bagus, menarik secara visual, dan layak jual di pasar Indonesia.',
+    'WAJIB balas HANYA berupa JSON valid (tanpa markdown ```json) dengan struktur persis:',
+    '{',
+    '  "visualScore": 0-100,',
+    '  "visualVerdict": "Desain Sangat Bagus" | "Desain Cukup Bagus" | "Perlu Perbaikan Desain",',
+    '  "detectedStyle": "deskripsi singkat model, warna, dan siluet yang terlihat di foto",',
+    '  "visualSummary": "2-3 kalimat penilaian jujur mengenai estetika, daya tarik komersial, dan kecocokan dengan harga rencana",',
+    '  "visualPros": ["kelebihan 1", "kelebihan 2"],',
+    '  "visualImprovements": ["saran perbaikan 1", "saran perbaikan 2"]',
+    '}',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const response = await fetch(
+    `${GEMINI_BASE_URL}/${VISION_FALLBACK_MODEL}:generateContent`,
+    {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'x-goog-api-key': apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [imagePart, { text: prompt }],
+          },
+        ],
+      }),
+    }
+  );
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Gemini Vision error (${response.status}): ${errText}`);
+  }
+
+  const data = await response.json();
+  const rawText =
+    data?.candidates?.[0]?.content?.parts
+      ?.map((p) => p.text)
+      .filter(Boolean)
+      .join('\n')
+      .trim() || '';
+
+  const cleaned = rawText
+    .replace(/^```json\s*/i, '')
+    .replace(/^```\s*/i, '')
+    .replace(/```$/i, '')
+    .trim();
+
+  let parsed = null;
+  try {
+    parsed = JSON.parse(cleaned);
+  } catch {
+    const start = cleaned.indexOf('{');
+    const end = cleaned.lastIndexOf('}');
+    if (start !== -1 && end > start) {
+      try {
+        parsed = JSON.parse(cleaned.slice(start, end + 1));
+      } catch {
+        parsed = null;
+      }
+    }
+  }
+
+  if (!parsed || !parsed.visualSummary) {
+    throw new Error('Gagal membaca hasil evaluasi foto dari Gemini Vision.');
+  }
+
+  const score = Math.max(
+    10,
+    Math.min(99, Math.round(Number(parsed.visualScore) || 78))
+  );
+
+  return {
+    visualScore: score,
+    visualVerdict:
+      parsed.visualVerdict ||
+      (score >= 80
+        ? 'Desain Sangat Bagus'
+        : score >= 62
+          ? 'Desain Cukup Bagus'
+          : 'Perlu Perbaikan Desain'),
+    detectedStyle: parsed.detectedStyle || '',
+    visualSummary: parsed.visualSummary,
+    visualPros: Array.isArray(parsed.visualPros) ? parsed.visualPros : [],
+    visualImprovements: Array.isArray(parsed.visualImprovements)
+      ? parsed.visualImprovements
+      : [],
+  };
+}

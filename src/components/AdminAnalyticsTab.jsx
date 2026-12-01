@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   ChevronDown,
   Globe,
+  ImagePlus,
   Megaphone,
   RefreshCw,
   Save,
@@ -15,6 +16,7 @@ import {
   Target,
   TrendingUp,
   Wand2,
+  X,
 } from 'lucide-react';
 import {
   formatReportDigestForMessenger,
@@ -143,8 +145,10 @@ export default function AdminAnalyticsTab({ products, orders }) {
   const [simCategory, setSimCategory] = useState('Outer');
   const [simPrice, setSimPrice] = useState('329000');
   const [simNotes, setSimNotes] = useState('');
+  const [simImage, setSimImage] = useState(null);
   const [isSimulating, setIsSimulating] = useState(false);
   const [simResult, setSimResult] = useState(null);
+  const simFileInputRef = useRef(null);
 
   // Apify Social Radar State (Tahap D)
   const [apifyCfg, setApifyCfg] = useState(() => loadApifyConfig());
@@ -231,20 +235,42 @@ export default function AdminAnalyticsTab({ products, orders }) {
     }
   }
 
+  function handleSelectSimImage(e) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (!file.type.startsWith('image/')) {
+      setFeedbackBanner('File harus berupa gambar (JPG, PNG, atau WebP).');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      setSimImage({
+        name: file.name,
+        dataUrl: String(reader.result || ''),
+      });
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  }
+
   async function handleRunSimulation(e) {
     e.preventDefault();
-    if (!simName.trim() || isSimulating) return;
+    if ((!simName.trim() && !simImage?.dataUrl) || isSimulating) return;
     setIsSimulating(true);
     try {
       const result = await simulateProductPrediction({
-        productName: simName.trim(),
+        productName: simName.trim() || `Desain ${simCategory} Baru`,
         category: simCategory,
         price: Number(simPrice) || 250000,
         targetNotes: simNotes.trim(),
+        productImageDataUrl: simImage?.dataUrl || '',
         products,
         socialTrends,
       });
-      setSimResult(result);
+      setSimResult({
+        ...result,
+        previewImageUrl: simImage?.dataUrl || '',
+      });
     } finally {
       setIsSimulating(false);
     }
@@ -628,13 +654,73 @@ export default function AdminAnalyticsTab({ products, orders }) {
             </div>
 
             <div className="space-y-3">
+              {/* Upload Foto Baju / Desain Produk */}
+              <div>
+                <label className="block text-[10px] font-mono font-bold text-slate-500 mb-1">
+                  FOTO BAJU / DESAIN PRODUK (OPSIONAL · DIBACA GEMINI VISION)
+                </label>
+                <input
+                  ref={simFileInputRef}
+                  type="file"
+                  accept="image/*"
+                  onChange={handleSelectSimImage}
+                  className="hidden"
+                />
+                {simImage ? (
+                  <div className="relative rounded-2xl border border-[#E6DDD4] bg-[#FDF8F5] p-2.5 flex items-center gap-3">
+                    <img
+                      src={simImage.dataUrl}
+                      alt={simImage.name}
+                      className="w-16 h-16 rounded-xl object-cover border border-slate-200 shrink-0 bg-white"
+                    />
+                    <div className="flex-1 min-w-0">
+                      <div className="text-xs font-bold text-slate-900 truncate">
+                        {simImage.name}
+                      </div>
+                      <div className="text-[11px] text-[#9E7B66] font-medium mt-0.5">
+                        Siap dinilai AI (desain, warna &amp; kelayakan jual)
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => simFileInputRef.current?.click()}
+                        className="mt-1 text-[11px] font-bold text-slate-700 underline hover:text-slate-950 cursor-pointer"
+                      >
+                        Ganti foto
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSimImage(null)}
+                      aria-label="Hapus foto produk"
+                      className="w-7 h-7 rounded-full bg-white border border-slate-200 flex items-center justify-center text-slate-500 hover:text-rose-600 cursor-pointer shrink-0"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => simFileInputRef.current?.click()}
+                    className="w-full rounded-2xl border-2 border-dashed border-slate-200 bg-slate-50/70 hover:border-[#9E7B66] hover:bg-[#FDF8F5] px-4 py-4 flex flex-col items-center justify-center gap-1.5 text-center transition cursor-pointer"
+                  >
+                    <ImagePlus className="w-5 h-5 text-[#9E7B66]" />
+                    <span className="text-xs font-bold text-slate-800">
+                      Upload Foto Baju / Sampel Desain
+                    </span>
+                    <span className="text-[11px] text-slate-500">
+                      AI akan menilai apakah model &amp; warnanya bagus dan layak dijual
+                    </span>
+                  </button>
+                )}
+              </div>
+
               <div>
                 <label className="block text-[10px] font-mono font-bold text-slate-500 mb-1">
                   NAMA PRODUK YANG INGIN DIJUAL
                 </label>
                 <input
                   type="text"
-                  required
+                  required={!simImage}
                   value={simName}
                   onChange={(e) => setSimName(e.target.value)}
                   placeholder="Contoh: Jaket Denim Oversize Vintage Wash"
@@ -692,7 +778,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
 
             <button
               type="submit"
-              disabled={isSimulating || !simName.trim()}
+              disabled={isSimulating || (!simName.trim() && !simImage?.dataUrl)}
               className="w-full rounded-2xl bg-slate-900 hover:bg-black text-white py-3 text-xs font-bold transition cursor-pointer flex items-center justify-center gap-2 disabled:opacity-40"
             >
               {isSimulating ? (
@@ -740,6 +826,86 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   returnRiskLevel={simResult.returnRiskLevel}
                   verdict={simResult.verdict}
                 />
+
+                {/* Penilaian Visual AI dari Foto Produk */}
+                {simResult.visualReview && (
+                  <div className="rounded-2xl border border-[#E6DDD4] bg-[#FDF8F5] p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        {simResult.previewImageUrl && (
+                          <img
+                            src={simResult.previewImageUrl}
+                            alt={simResult.productName}
+                            className="w-14 h-14 rounded-xl object-cover border border-[#E6DDD4] shrink-0 bg-white"
+                          />
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-[10px] font-mono font-bold text-[#9E7B66] flex items-center gap-1">
+                            <Sparkles className="w-3 h-3" />
+                            <span>PENILAIAN VISUAL GEMINI VISION</span>
+                          </div>
+                          <div className="text-sm font-black text-slate-950 mt-0.5">
+                            {simResult.visualReview.visualVerdict}
+                          </div>
+                          {simResult.visualReview.detectedStyle && (
+                            <div className="text-[11px] text-slate-500 truncate">
+                              {simResult.visualReview.detectedStyle}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                      {typeof simResult.visualReview.visualScore === 'number' && (
+                        <div className="text-right shrink-0">
+                          <div className="text-lg font-black text-[#9E7B66]">
+                            {simResult.visualReview.visualScore}
+                            <span className="text-[11px] text-slate-400 font-mono">
+                              /100
+                            </span>
+                          </div>
+                          <div className="text-[10px] font-mono text-slate-500">
+                            VISUAL SCORE
+                          </div>
+                        </div>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-700 leading-relaxed">
+                      {simResult.visualReview.visualSummary}
+                    </p>
+
+                    {(simResult.visualReview.visualPros?.length > 0 ||
+                      simResult.visualReview.visualImprovements?.length > 0) && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-[11px]">
+                        {simResult.visualReview.visualPros?.length > 0 && (
+                          <div className="rounded-xl bg-white border border-emerald-200/80 p-3 space-y-1">
+                            <div className="font-bold text-emerald-700">
+                              Nilai Plus Desain
+                            </div>
+                            <ul className="list-disc pl-4 text-slate-600 space-y-0.5">
+                              {simResult.visualReview.visualPros.map((pro, idx) => (
+                                <li key={idx}>{pro}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {simResult.visualReview.visualImprovements?.length > 0 && (
+                          <div className="rounded-xl bg-white border border-amber-200/80 p-3 space-y-1">
+                            <div className="font-bold text-amber-800">
+                              Saran Peningkatan
+                            </div>
+                            <ul className="list-disc pl-4 text-slate-600 space-y-0.5">
+                              {simResult.visualReview.visualImprovements.map(
+                                (imp, idx) => (
+                                  <li key={idx}>{imp}</li>
+                                )
+                              )}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
 
                 {/* Key Metrics */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
