@@ -504,7 +504,16 @@ export default function App() {
     fetchLiveProducts().then((dbProducts) => {
       if (!active) return;
       if (dbProducts && dbProducts.length > 0) {
-        setProducts(dbProducts);
+        // Selalu sinkronkan path gambar dari master catalog agar aset lokal terbaru tetap dipakai meski DB masih menyimpan URL lama
+        const master = cloneInitialProducts();
+        const masterBySku = new Map(master.map((item) => [item.sku, item]));
+        const dbSkuSet = new Set(dbProducts.map((p) => p.sku));
+        const synced = dbProducts.map((p) => {
+          const found = masterBySku.get(p.sku);
+          return found ? { ...p, image: found.image } : p;
+        });
+        const missingFromDb = master.filter((item) => !dbSkuSet.has(item.sku));
+        setProducts([...synced, ...missingFromDb]);
         setIsDbConnected(true);
       }
     });
@@ -1924,11 +1933,11 @@ export default function App() {
                             className="w-68 rounded-2xl border border-slate-200 bg-white p-3.5 shadow-xs space-y-2 hover:border-slate-400 transition"
                           >
                             {product.image && (
-                              <div className="h-28 w-full rounded-xl bg-slate-50 border border-slate-100 p-2 flex items-center justify-center overflow-hidden">
+                              <div className="h-28 w-full rounded-xl bg-white border border-slate-100 p-2 flex items-center justify-center overflow-hidden">
                                 <img
                                   src={product.image}
                                   alt={product.name}
-                                  className="h-full w-full object-contain"
+                                  className="h-full w-full object-contain mix-blend-multiply"
                                 />
                               </div>
                             )}

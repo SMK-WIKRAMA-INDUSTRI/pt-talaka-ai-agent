@@ -75,7 +75,7 @@ function ProductCard({
   return (
     <article className="group flex flex-col rounded-3xl border border-slate-200/90 bg-white overflow-hidden shadow-xs hover:shadow-md hover:border-slate-300 transition-all">
       {/* Visual Stage */}
-      <div className="relative h-56 w-full bg-slate-50/80 border-b border-slate-100 flex items-center justify-center overflow-hidden p-4">
+      <div className="relative h-56 w-full bg-white border-b border-slate-100 flex items-center justify-center overflow-hidden p-4">
         {/* Top Meta Pills */}
         <div className="absolute top-3.5 left-3.5 right-3.5 z-10 flex items-center justify-between gap-2">
           <span className="rounded-full bg-white/95 border border-slate-200 px-2.5 py-0.5 text-[10px] font-mono font-bold text-slate-700 shadow-2xs">
@@ -93,7 +93,7 @@ function ProductCard({
             src={product.image}
             alt={product.name}
             loading="lazy"
-            className="h-full w-full object-contain group-hover:scale-105 transition-transform duration-500"
+            className="h-full w-full object-contain mix-blend-multiply group-hover:scale-105 transition-transform duration-500"
           />
         ) : (
           <div className="relative flex flex-col items-center justify-center w-full h-full rounded-2xl bg-gradient-to-br from-white via-slate-50 to-slate-100/80 border border-slate-200/60">
