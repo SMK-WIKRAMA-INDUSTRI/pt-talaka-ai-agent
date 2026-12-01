@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   ArrowRight,
+  ArrowUpDown,
   BarChart3,
   Bell,
   Box,
@@ -16,6 +17,7 @@ import {
   Pin,
   RefreshCw,
   RotateCcw,
+  Search,
   Send,
   ShoppingBag,
   Sparkles,
@@ -215,6 +217,10 @@ export default function AdminDashboardPage({
   const [noteInput, setNoteInput] = useState('');
   const [isUpdatingOrder, setIsUpdatingOrder] = useState(false);
   const [actionToast, setActionToast] = useState('');
+  const [stockSearch, setStockSearch] = useState('');
+  const [stockSort, setStockSort] = useState('default');
+  const [stockPage, setStockPage] = useState(1);
+  const STOCK_PAGE_SIZE = 10;
   const gaugeRef = useRef(null);
 
   const syncFormWithOrder = useCallback((order) => {
@@ -333,6 +339,39 @@ export default function AdminDashboardPage({
     }
     return Object.entries(cats).map(([name, data]) => ({ name, ...data }));
   }, [products]);
+
+  const sortedProducts = useMemo(() => {
+    const getTotalStock = (prod) => {
+      let sum = 0;
+      for (const sizeMap of Object.values(prod.sizes || {})) {
+        for (const qty of Object.values(sizeMap || {})) sum += Number(qty || 0);
+      }
+      return sum;
+    };
+    const q = stockSearch.trim().toLowerCase();
+    const list = q
+      ? products.filter(
+          (p) =>
+            p.name.toLowerCase().includes(q) ||
+            p.sku.toLowerCase().includes(q) ||
+            (p.category || '').toLowerCase().includes(q)
+        )
+      : [...products];
+
+    if (stockSort === 'name-asc') list.sort((a, b) => a.name.localeCompare(b.name));
+    else if (stockSort === 'stock-asc') list.sort((a, b) => getTotalStock(a) - getTotalStock(b));
+    else if (stockSort === 'stock-desc') list.sort((a, b) => getTotalStock(b) - getTotalStock(a));
+    else if (stockSort === 'price-asc') list.sort((a, b) => (a.price || 0) - (b.price || 0));
+    else if (stockSort === 'price-desc') list.sort((a, b) => (b.price || 0) - (a.price || 0));
+    return list;
+  }, [products, stockSearch, stockSort]);
+
+  const totalStockPages = Math.max(1, Math.ceil(sortedProducts.length / STOCK_PAGE_SIZE));
+  const safeStockPage = Math.min(stockPage, totalStockPages);
+  const pagedProducts = useMemo(() => {
+    const start = (safeStockPage - 1) * STOCK_PAGE_SIZE;
+    return sortedProducts.slice(start, start + STOCK_PAGE_SIZE);
+  }, [sortedProducts, safeStockPage]);
 
   /* AI message generator for order completion */
   async function generateAiArrivalMessage(order) {
@@ -1068,8 +1107,64 @@ export default function AdminDashboardPage({
               </button>
             </div>
 
+            {/* Search, Sort & Count Bar */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-3xl bg-white border border-[#E6DDD4] p-3.5 shadow-2xs">
+              <div className="relative flex-1 min-w-[200px]">
+                <Search className="w-3.5 h-3.5 text-[#9E7B66] absolute left-3.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={stockSearch}
+                  onChange={(e) => {
+                    setStockSearch(e.target.value);
+                    setStockPage(1);
+                  }}
+                  placeholder="Cari nama produk, SKU, atau kategori..."
+                  className="w-full rounded-2xl border border-[#E6DDD4] bg-[#FAF7F4] pl-9 pr-3.5 py-2 text-xs text-[#181615] placeholder:text-slate-400 focus:border-[#9E7B66] focus:bg-white focus:outline-none"
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex items-center gap-1 rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-1">
+                  <ArrowUpDown className="w-3.5 h-3.5 text-[#9E7B66] ml-2 mr-1" />
+                  {[
+                    { id: 'default', label: 'Default' },
+                    { id: 'stock-asc', label: 'Stok Sedikit' },
+                    { id: 'stock-desc', label: 'Stok Banyak' },
+                    { id: 'price-asc', label: 'Termurah' },
+                    { id: 'price-desc', label: 'Termahal' },
+                    { id: 'name-asc', label: 'A–Z' },
+                  ].map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => {
+                        setStockSort(opt.id);
+                        setStockPage(1);
+                      }}
+                      className={`rounded-xl px-2.5 py-1 text-[11px] font-bold transition cursor-pointer ${
+                        stockSort === opt.id
+                          ? 'bg-[#9E7B66] text-white shadow-2xs'
+                          : 'text-slate-600 hover:text-[#181615]'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                <span className="text-[11px] font-mono text-slate-500 px-2">
+                  {sortedProducts.length === 0
+                    ? '0 produk'
+                    : `${(safeStockPage - 1) * STOCK_PAGE_SIZE + 1}–${Math.min(
+                        safeStockPage * STOCK_PAGE_SIZE,
+                        sortedProducts.length
+                      )} / ${sortedProducts.length}`}
+                </span>
+              </div>
+            </div>
+
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {products.map((prod) => (
+              {pagedProducts.map((prod) => (
                 <div key={prod.sku} className="rounded-3xl bg-white border border-[#E6DDD4] p-4 shadow-2xs space-y-3">
                   <div className="flex items-center gap-3">
                     {prod.image && (
@@ -1103,6 +1198,48 @@ export default function AdminDashboardPage({
                 </div>
               ))}
             </div>
+
+            {/* Pagination Controls */}
+            {totalStockPages > 1 && (
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-3xl bg-white border border-[#E6DDD4] px-4 py-3 shadow-2xs">
+                <button
+                  type="button"
+                  disabled={safeStockPage <= 1}
+                  onClick={() => setStockPage((p) => Math.max(1, p - 1))}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E6DDD4] bg-[#FAF7F4] px-3.5 py-1.5 text-xs font-bold text-[#181615] hover:border-[#9E7B66] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <ArrowLeft className="w-3.5 h-3.5" />
+                  <span>Sebelumnya</span>
+                </button>
+
+                <div className="flex items-center gap-1 flex-wrap justify-center">
+                  {Array.from({ length: totalStockPages }, (_, i) => i + 1).map((pageNum) => (
+                    <button
+                      key={pageNum}
+                      type="button"
+                      onClick={() => setStockPage(pageNum)}
+                      className={`w-8 h-8 rounded-xl text-xs font-bold transition cursor-pointer ${
+                        pageNum === safeStockPage
+                          ? 'bg-[#9E7B66] text-white shadow-xs'
+                          : 'bg-[#FAF7F4] text-slate-600 border border-[#E6DDD4] hover:border-[#9E7B66]'
+                      }`}
+                    >
+                      {pageNum}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  disabled={safeStockPage >= totalStockPages}
+                  onClick={() => setStockPage((p) => Math.min(totalStockPages, p + 1))}
+                  className="inline-flex items-center gap-1.5 rounded-2xl border border-[#E6DDD4] bg-[#FAF7F4] px-3.5 py-1.5 text-xs font-bold text-[#181615] hover:border-[#9E7B66] disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+                >
+                  <span>Berikutnya</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
           </div>
         )}
 

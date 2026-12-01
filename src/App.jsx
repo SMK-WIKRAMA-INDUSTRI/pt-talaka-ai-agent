@@ -26,10 +26,10 @@ import {
   parseCheckoutDraftFromText,
 } from './config/botPrompt';
 import {
-  buildTalakaKnowledgeFromProducts,
   cloneInitialProducts,
   findMentionedProducts,
 } from './data/talakaCatalog';
+import { buildRelevantCatalogKnowledge } from './lib/catalogRag';
 import { askDeepSeek, askDeepSeekStream, hasDeepSeekApiKey } from './services/deepseek';
 import {
   hasDeepgramApiKey,
@@ -185,7 +185,6 @@ export default function App() {
   const [showLoginLimitModal, setShowLoginLimitModal] = useState(false);
   const [isDbConnected, setIsDbConnected] = useState(false);
   const [sessionId, setSessionId] = useState(() => `sess-${Date.now()}`);
-  const contextText = buildTalakaKnowledgeFromProducts(products, showExactStock);
   const [activePageContext, setActivePageContext] = useState('beranda');
   const [showPageContextMenu, setShowPageContextMenu] = useState(false);
   const pageContextRef = useRef(null);
@@ -1056,13 +1055,21 @@ export default function App() {
           role: m.role,
           content: m.apiContent || m.content,
         }));
+        const relevantContext = buildRelevantCatalogKnowledge({
+          products,
+          queryText: rawText,
+          history: apiHistory,
+          activePageContext: effectivePageContext,
+          showExactStock,
+          maxBudget: maxPriceFilter,
+        });
         reply = await askDeepSeek({
           model,
           botName,
           honestyLevel,
           showExactStock,
           activePageContext: effectivePageContext,
-          contextText,
+          contextText: relevantContext,
           history: apiHistory,
         });
       }
@@ -1143,6 +1150,16 @@ export default function App() {
       content: m.apiContent || m.content,
     }));
 
+    const voiceContext = buildRelevantCatalogKnowledge({
+      products,
+      queryText: cleanText,
+      history: apiHistory,
+      activePageContext,
+      showExactStock,
+      maxBudget: maxPriceFilter,
+      limit: 6,
+    });
+
     const reply = onSentence
       ? await askDeepSeekStream({
           model,
@@ -1150,7 +1167,7 @@ export default function App() {
           honestyLevel,
           showExactStock,
           activePageContext,
-          contextText,
+          contextText: voiceContext,
           history: apiHistory,
           onSentence,
           signal,
@@ -1161,7 +1178,7 @@ export default function App() {
           honestyLevel,
           showExactStock,
           activePageContext,
-          contextText,
+          contextText: voiceContext,
           history: apiHistory,
         });
 

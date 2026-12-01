@@ -1,9 +1,11 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
   CalendarClock,
+  Check,
   CheckCircle2,
+  ChevronDown,
   Globe,
   Megaphone,
   RefreshCw,
@@ -32,6 +34,81 @@ import {
   fetchSocialTrendsFromDb,
   saveAiReportToDb,
 } from '../services/supabase';
+import {
+  AnalyticsFlowDiagram,
+  AnimatedPromoDeck,
+  ForecastDonutChart,
+  StrategyFanDeck,
+  TrendCoverflowCarousel,
+  TrendGlassFolder,
+} from './AnalyticsVisuals';
+
+function MoccaSelect({ value, options, onChange, ariaLabel }) {
+  const [open, setOpen] = useState(false);
+  const boxRef = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const handleOutside = (e) => {
+      if (boxRef.current && !boxRef.current.contains(e.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    return () => document.removeEventListener('mousedown', handleOutside);
+  }, [open]);
+
+  const activeOpt = options.find((o) => o.value === value) || options[0];
+
+  return (
+    <div ref={boxRef} className="relative">
+      <button
+        type="button"
+        aria-label={ariaLabel}
+        aria-expanded={open}
+        onClick={() => setOpen((prev) => !prev)}
+        className={`w-full flex items-center justify-between gap-2 rounded-2xl border px-3.5 py-2.5 text-xs font-bold transition cursor-pointer ${
+          open
+            ? 'bg-white border-[#9E7B66] text-[#181615] shadow-xs'
+            : 'bg-[#FAF7F4] border-[#E6DDD4] text-[#181615] hover:border-[#9E7B66]'
+        }`}
+      >
+        <span className="truncate">{activeOpt?.label}</span>
+        <ChevronDown
+          className={`w-3.5 h-3.5 text-[#9E7B66] shrink-0 transition-transform duration-200 ${
+            open ? 'rotate-180' : ''
+          }`}
+        />
+      </button>
+
+      {open && (
+        <div className="absolute left-0 right-0 mt-1.5 rounded-2xl bg-white border border-[#E6DDD4] shadow-[0_16px_40px_rgba(24,22,21,0.12)] p-1.5 space-y-0.5 z-50">
+          {options.map((opt) => {
+            const isSelected = opt.value === value;
+            return (
+              <button
+                key={String(opt.value)}
+                type="button"
+                onClick={() => {
+                  onChange(opt.value);
+                  setOpen(false);
+                }}
+                className={`w-full flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-left text-xs transition cursor-pointer ${
+                  isSelected
+                    ? 'bg-[#F5EDE7] text-[#181615] font-bold'
+                    : 'text-[#4A413B] hover:bg-[#FAF7F4]'
+                }`}
+              >
+                <span className="truncate">{opt.label}</span>
+                {isSelected && <Check className="w-3.5 h-3.5 text-[#9E7B66] shrink-0" />}
+              </button>
+            );
+          })}
+        </div>
+      )}
+    </div>
+  );
+}
 
 const PLATFORM_BADGES = {
   tiktok: 'bg-slate-900 text-white',
@@ -73,6 +150,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
   // Apify Social Radar State (Tahap D)
   const [apifyCfg, setApifyCfg] = useState(() => loadApifyConfig());
   const [isSyncingApify, setIsSyncingApify] = useState(false);
+  const [selectedTrend, setSelectedTrend] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -213,32 +291,31 @@ export default function AdminAnalyticsTab({ products, orders }) {
 
   return (
     <div className="space-y-5">
-      {/* Top Schedule & Mode Switcher */}
-      <div className="rounded-3xl bg-white border border-[#E6DDD4] p-4 sm:p-5 flex flex-wrap items-center justify-between gap-3 shadow-2xs">
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
-            <CalendarClock className="w-5 h-5 text-[#D6B7A5]" />
+      {/* Top Schedule & Mode Switcher (1 Baris Rapi di Desktop) */}
+      <div className="rounded-3xl bg-white border border-[#E6DDD4] p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3 shadow-2xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-9 h-9 rounded-2xl bg-slate-900 text-white flex items-center justify-center shrink-0">
+            <CalendarClock className="w-4 h-4 text-[#D6B7A5]" />
           </div>
-          <div>
-            <div className="text-xs font-extrabold text-slate-950 flex items-center gap-2">
-              <span>Jadwal Laporan Otomatis: Setiap 3 Hari Sekali</span>
-              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-mono font-bold text-emerald-700">
+          <div className="min-w-0">
+            <div className="text-xs font-extrabold text-slate-950 flex flex-wrap items-center gap-1.5">
+              <span className="truncate">Jadwal Laporan Otomatis: Setiap 3 Hari</span>
+              <span className="rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[9px] font-mono font-bold text-emerald-700 shrink-0">
                 CRON 0 2 */3 * *
               </span>
             </div>
-            <p className="text-[11px] text-slate-500 mt-0.5">
-              Menggabungkan {socialTrends.length} sinyal tren sosmed (TikTok, IG,
-              Threads, X) + {orders.length} order + data stok &amp; chat live.
+            <p className="text-[11px] text-slate-500 mt-0.5 truncate">
+              {socialTrends.length} sinyal tren sosmed + {orders.length} order + data stok &amp; chat live.
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap sm:flex-nowrap items-center gap-2 shrink-0">
           <div className="inline-flex rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-1">
             <button
               type="button"
               onClick={() => setSubView('reports')}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 subView === 'reports'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-950'
@@ -250,7 +327,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
             <button
               type="button"
               onClick={() => setSubView('simulator')}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 subView === 'simulator'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-950'
@@ -262,14 +339,14 @@ export default function AdminAnalyticsTab({ products, orders }) {
             <button
               type="button"
               onClick={() => setSubView('apify')}
-              className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 ${
+              className={`rounded-xl px-2.5 py-1.5 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
                 subView === 'apify'
                   ? 'bg-slate-900 text-white'
                   : 'text-slate-600 hover:text-slate-950'
               }`}
             >
               <Globe className="w-3.5 h-3.5" />
-              <span>Radar Sosmed (Apify)</span>
+              <span>Radar Sosmed</span>
             </button>
           </div>
 
@@ -277,7 +354,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
             type="button"
             onClick={handleGenerateReportNow}
             disabled={isGenerating}
-            className="rounded-2xl bg-[#9E7B66] hover:bg-[#8a6854] text-white px-4 py-2 text-xs font-bold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shadow-xs"
+            className="rounded-2xl bg-[#9E7B66] hover:bg-[#8a6854] text-white px-3.5 py-2 text-[11px] font-bold transition cursor-pointer flex items-center gap-1.5 disabled:opacity-50 shadow-xs whitespace-nowrap"
           >
             {isGenerating ? (
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
@@ -286,7 +363,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
             )}
             <span>
               {isGenerating
-                ? 'AI Sedang Menganalisis...'
+                ? 'Menganalisis...'
                 : 'Jalankan Analisis Sekarang'}
             </span>
           </button>
@@ -425,134 +502,97 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   </button>
                 </div>
 
-                {/* Executive Summary */}
-                <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 text-xs sm:text-sm text-slate-800 leading-relaxed">
-                  {activeReport.summary}
-                </div>
+                {/* Flow Diagram + Concise Summary */}
+                <AnalyticsFlowDiagram
+                  chatCount={activeReport.chatSampleCount ?? orders?.length ?? 0}
+                  trendCount={socialTrends.length}
+                  promoCount={activeReport.promoRecommendations?.length || 0}
+                  highlightLabel={activeReport.targetAudience?.primarySegment || 'Siap Eksekusi'}
+                />
+                {activeReport.summary && (
+                  <p className="text-xs sm:text-sm text-[#4A413B] leading-relaxed px-1">
+                    {activeReport.summary}
+                  </p>
+                )}
 
-                {/* Trending Highlights */}
+                {/* Trending Highlights (3D Coverflow Carousel) */}
                 {activeReport.trendingHighlights?.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
+                  <div className="space-y-3">
+                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
                       <TrendingUp className="w-4 h-4 text-[#9E7B66]" />
                       <span>Sorotan Tren Media Sosial</span>
                     </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {activeReport.trendingHighlights.map((item, i) => (
-                        <div
-                          key={i}
-                          className="rounded-2xl border border-slate-200 bg-white p-3.5 space-y-1.5"
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <span
-                              className={`rounded-md px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
-                                PLATFORM_BADGES[
-                                  String(item.platform || '').toLowerCase()
-                                ] || 'bg-slate-800 text-white'
-                              }`}
-                            >
-                              {item.platform}
-                            </span>
-                            <span className="text-xs font-mono font-black text-emerald-600">
-                              {item.growth}
-                            </span>
-                          </div>
-                          <div className="text-xs font-bold text-slate-950">
-                            {item.topic}
-                          </div>
-                          <p className="text-[11px] text-slate-600 leading-relaxed">
-                            {item.keyFinding}
-                          </p>
-                        </div>
-                      ))}
-                    </div>
+                    <TrendCoverflowCarousel items={activeReport.trendingHighlights} />
                   </div>
                 )}
 
-                {/* Target Audience & Store Insights */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                  <div className="rounded-2xl border border-slate-200 p-4 space-y-2">
-                    <div className="text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
-                      <Target className="w-4 h-4 text-[#9E7B66]" />
-                      <span>Target Penjualan Optimal</span>
+                {/* Target Audience & Store Insights (Balanced Equal-Height Grid) */}
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-stretch">
+                  <div className="h-full rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 flex flex-col justify-between gap-2.5">
+                    <div className="space-y-2">
+                      <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                        <Target className="w-4 h-4 text-[#9E7B66]" />
+                        <span>Target Penjualan Optimal</span>
+                      </div>
+                      <div className="text-xs font-black text-[#181615]">
+                        {activeReport.targetAudience?.primarySegment || '-'}
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <span className="rounded-full bg-white border border-[#E6DDD4] px-2.5 py-0.5 text-[10px] font-bold text-[#5C4E44]">
+                          Usia: {activeReport.targetAudience?.ageRange || '-'}
+                        </span>
+                        <span className="rounded-full bg-white border border-[#E6DDD4] px-2.5 py-0.5 text-[10px] font-bold text-[#9E7B66]">
+                          Jam Ramai: {activeReport.targetAudience?.peakHours || '-'}
+                        </span>
+                      </div>
                     </div>
-                    <div className="text-xs font-bold text-slate-900">
-                      {activeReport.targetAudience?.primarySegment || '-'}
+                    <div className="flex flex-wrap gap-1.5 pt-1">
+                      {(activeReport.targetAudience?.keyPainPoints || []).map((pt, i) => (
+                        <span
+                          key={i}
+                          className="rounded-xl bg-white border border-[#EDE5DC] px-2.5 py-1 text-[11px] text-slate-700"
+                        >
+                          {pt}
+                        </span>
+                      ))}
                     </div>
-                    <div className="text-[11px] text-slate-600">
-                      Usia:{' '}
-                      <strong>
-                        {activeReport.targetAudience?.ageRange || '-'}
-                      </strong>{' '}
-                      · Jam Ramai:{' '}
-                      <strong>
-                        {activeReport.targetAudience?.peakHours || '-'}
-                      </strong>
-                    </div>
-                    <ul className="list-disc pl-4 text-[11px] text-slate-600 space-y-1 pt-1">
-                      {(activeReport.targetAudience?.keyPainPoints || []).map(
-                        (pt, i) => (
-                          <li key={i}>{pt}</li>
-                        )
-                      )}
-                    </ul>
                   </div>
 
-                  <div className="rounded-2xl border border-slate-200 p-4 space-y-2.5">
-                    <div className="text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
+                  <div className="h-full rounded-3xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 flex flex-col gap-2.5">
+                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
                       <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                       <span>Insight Internal Toko &amp; Stok</span>
                     </div>
-                    {(activeReport.storeInsights || []).map((ins, i) => (
-                      <div
-                        key={i}
-                        className="rounded-xl bg-[#FAF7F4] border border-[#E6DDD4] p-2.5 text-[11px] space-y-1"
-                      >
-                        <div className="font-bold text-slate-950">
-                          {ins.title}
-                        </div>
-                        <p className="text-slate-600">{ins.detail}</p>
-                        <div className="font-semibold text-[#9E7B66]">
-                          Aksi: {ins.action}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                {/* Promo Recommendations */}
-                {activeReport.promoRecommendations?.length > 0 && (
-                  <div className="space-y-2.5">
-                    <div className="text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
-                      <Megaphone className="w-4 h-4 text-[#9E7B66]" />
-                      <span>Rekomendasi Strategi Promosi &amp; Bundling</span>
-                    </div>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      {activeReport.promoRecommendations.map((promo, i) => (
+                    <div className="flex-1 flex flex-col justify-between gap-2">
+                      {(activeReport.storeInsights || []).map((ins, i) => (
                         <div
                           key={i}
-                          className="rounded-2xl bg-slate-900 text-white p-4 space-y-2"
+                          className="rounded-2xl bg-white border border-[#E6DDD4] p-3 text-[11px] space-y-1 flex-1 flex flex-col justify-center"
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="text-xs font-extrabold text-[#D6B7A5]">
-                              {promo.campaignName}
-                            </span>
-                            <span className="rounded-full bg-white/10 px-2 py-0.5 text-[9px] font-mono">
-                              {promo.channel}
-                            </span>
-                          </div>
-                          <div className="text-[11px] text-slate-200">
-                            <strong>Produk:</strong> {promo.bundleItems}
-                          </div>
-                          <div className="text-[11px] text-emerald-300 font-semibold">
-                            Promo: {promo.offer}
-                          </div>
-                          <div className="rounded-xl bg-white/10 p-2.5 text-[11px] italic text-slate-200">
-                            Hook Konten: {promo.hookContent}
-                          </div>
+                          <div className="font-extrabold text-[#181615]">{ins.title}</div>
+                          <div className="font-semibold text-[#9E7B66]">→ {ins.action}</div>
                         </div>
                       ))}
                     </div>
+                  </div>
+                </div>
+
+                {/* Promo Recommendations (Interactive Fan Deck) */}
+                {activeReport.promoRecommendations?.length > 0 && (
+                  <div className="space-y-3">
+                    <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                      <Megaphone className="w-4 h-4 text-[#9E7B66]" />
+                      <span>Kartu Strategi Promosi &amp; Bundling (Geser / Klik)</span>
+                    </div>
+                    <StrategyFanDeck
+                      cards={activeReport.promoRecommendations.map((promo, i) => ({
+                        id: `promo-${i}`,
+                        meta: `${promo.channel || 'OMNICHANNEL'} · ${promo.offer || 'Promo'}`,
+                        title: promo.campaignName,
+                        blurb: promo.hookContent || promo.bundleItems,
+                        action: promo.bundleItems ? `Produk: ${promo.bundleItems}` : '',
+                      }))}
+                    />
                   </div>
                 )}
               </div>
@@ -614,17 +654,18 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   <label className="block text-[10px] font-mono font-bold text-slate-500 mb-1">
                     KATEGORI
                   </label>
-                  <select
+                  <MoccaSelect
+                    ariaLabel="Kategori produk simulasi"
                     value={simCategory}
-                    onChange={(e) => setSimCategory(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-xs font-semibold text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
-                  >
-                    <option value="Atasan">Atasan</option>
-                    <option value="Bawahan">Bawahan</option>
-                    <option value="Outer">Outer / Jaket</option>
-                    <option value="Dress">Dress</option>
-                    <option value="Sepatu">Sepatu / Sneaker</option>
-                  </select>
+                    onChange={setSimCategory}
+                    options={[
+                      { value: 'Atasan', label: 'Atasan' },
+                      { value: 'Bawahan', label: 'Bawahan' },
+                      { value: 'Outer', label: 'Outer / Jaket' },
+                      { value: 'Dress', label: 'Dress' },
+                      { value: 'Sepatu', label: 'Sepatu / Sneaker' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -700,13 +741,12 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   </div>
                 </div>
 
-                {/* Score Bar */}
-                <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden">
-                  <div
-                    className="h-full bg-emerald-600 rounded-full transition-all duration-500"
-                    style={{ width: `${simResult.demandScore}%` }}
-                  />
-                </div>
+                {/* Donut Chart Skor & Risiko */}
+                <ForecastDonutChart
+                  demandScore={simResult.demandScore}
+                  returnRiskLevel={simResult.returnRiskLevel}
+                  verdict={simResult.verdict}
+                />
 
                 {/* Key Metrics */}
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -736,14 +776,14 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   </div>
                 </div>
 
-                {/* Target & Return Risk */}
+                {/* Target & Return Risk (Compact Visuals) */}
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-2xl border border-slate-200 p-4 space-y-1.5">
-                    <div className="font-extrabold text-slate-950 flex items-center gap-1.5">
+                  <div className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-4 space-y-1.5">
+                    <div className="font-extrabold text-[#181615] flex items-center gap-1.5">
                       <Target className="w-4 h-4 text-[#9E7B66]" />
-                      <span>Target Pembeli Paling Cocok</span>
+                      <span>Target Pembeli</span>
                     </div>
-                    <p className="text-slate-600 leading-relaxed">
+                    <p className="text-[11px] text-slate-600 leading-relaxed line-clamp-3">
                       {simResult.targetBuyerPersona}
                     </p>
                   </div>
@@ -752,23 +792,19 @@ export default function AdminAnalyticsTab({ products, orders }) {
                       <AlertTriangle className="w-4 h-4 text-amber-600" />
                       <span>Risiko Retur: {simResult.returnRiskLevel}</span>
                     </div>
-                    <p className="text-amber-900/80 leading-relaxed">
+                    <p className="text-[11px] text-amber-900/80 leading-relaxed line-clamp-3">
                       {simResult.returnRiskReason}
                     </p>
                   </div>
                 </div>
 
-                {/* Promo Angles */}
-                <div className="rounded-2xl bg-slate-900 text-white p-4 space-y-2">
-                  <div className="text-xs font-extrabold text-[#D6B7A5] flex items-center gap-1.5">
-                    <Megaphone className="w-4 h-4" />
-                    <span>3 Ide Strategi Promosi Siap Pakai</span>
+                {/* Promo Angles (Stacked 3D Tilt Deck like AnimatedJobCardDemo) */}
+                <div className="space-y-2.5">
+                  <div className="text-xs font-extrabold text-[#181615] flex items-center gap-1.5">
+                    <Megaphone className="w-4 h-4 text-[#9E7B66]" />
+                    <span>3 Ide Strategi Promosi (Klik Kartu Samping)</span>
                   </div>
-                  <ul className="list-disc pl-4 text-xs text-slate-200 space-y-1.5">
-                    {(simResult.promoAngles || []).map((ang, i) => (
-                      <li key={i}>{ang}</li>
-                    ))}
-                  </ul>
+                  <AnimatedPromoDeck angles={simResult.promoAngles || []} />
                 </div>
               </div>
             ) : (
@@ -878,20 +914,21 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   <label className="block text-[10px] font-mono font-bold text-slate-500 mb-1">
                     LIMIT ITEM / PLATFORM
                   </label>
-                  <select
+                  <MoccaSelect
+                    ariaLabel="Limit item per platform"
                     value={apifyCfg.limitPerPlatform}
-                    onChange={(e) =>
+                    onChange={(val) =>
                       setApifyCfg((prev) => ({
                         ...prev,
-                        limitPerPlatform: Number(e.target.value),
+                        limitPerPlatform: Number(val),
                       }))
                     }
-                    className="w-full rounded-2xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs font-bold text-slate-900 focus:border-slate-900 focus:bg-white focus:outline-none"
-                  >
-                    <option value={5}>5 item (Super Hemat)</option>
-                    <option value={10}>10 item (Disarankan)</option>
-                    <option value={15}>15 item (Detail)</option>
-                  </select>
+                    options={[
+                      { value: 5, label: '5 item (Super Hemat)' },
+                      { value: 10, label: '10 item (Disarankan)' },
+                      { value: 15, label: '15 item (Detail)' },
+                    ]}
+                  />
                 </div>
 
                 <div>
@@ -977,38 +1014,85 @@ export default function AdminAnalyticsTab({ products, orders }) {
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                {socialTrends.slice(0, 6).map((t) => (
-                  <div
-                    key={t.id}
-                    className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4] p-3.5 space-y-1.5"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span
-                        className={`rounded-md px-2 py-0.5 text-[9px] font-mono font-bold uppercase ${
-                          PLATFORM_BADGES[t.platform] ||
-                          'bg-slate-800 text-white'
-                        }`}
-                      >
-                        {t.platform}
-                      </span>
-                      <span className="text-[10px] font-mono font-bold text-emerald-700">
-                        Score {t.engagementScore} · {t.sentiment}
-                      </span>
-                    </div>
-                    <div className="text-xs font-extrabold text-slate-950">
-                      {t.topic}
-                    </div>
-                    {t.hashtag && (
-                      <div className="text-[10px] font-mono text-[#9E7B66]">
-                        {t.hashtag}
+              <div className="space-y-4">
+                {Array.from(
+                  { length: Math.ceil(Math.min(socialTrends.length, 6) / 2) },
+                  (_, rowIdx) => {
+                    const rowItems = socialTrends.slice(rowIdx * 2, rowIdx * 2 + 2);
+                    const openInRow = rowItems.find(
+                      (item) => item.id === selectedTrend?.id
+                    );
+                    return (
+                      <div key={rowIdx} className="space-y-3">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-start">
+                          {rowItems.map((t) => (
+                            <TrendGlassFolder
+                              key={t.id}
+                              trend={t}
+                              isSelected={selectedTrend?.id === t.id}
+                              onSelect={(clicked) =>
+                                setSelectedTrend((prev) =>
+                                  prev?.id === clicked.id ? null : clicked
+                                )
+                              }
+                            />
+                          ))}
+                        </div>
+
+                        {openInRow && (
+                          <div className="w-full rounded-3xl bg-[#FAF7F4] border border-[#9E7B66]/45 p-4 sm:p-5 space-y-2.5 shadow-sm">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`rounded-md px-2 py-0.5 text-[10px] font-mono font-bold uppercase ${
+                                    PLATFORM_BADGES[openInRow.platform] ||
+                                    'bg-slate-800 text-white'
+                                  }`}
+                                >
+                                  {openInRow.platform}
+                                </span>
+                                <span className="text-[11px] font-mono font-bold text-emerald-700">
+                                  Score {openInRow.engagementScore} · Sentimen{' '}
+                                  {openInRow.sentiment}
+                                </span>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedTrend(null)}
+                                className="rounded-full bg-white border border-[#E6DDD4] px-2.5 py-0.5 text-[10px] font-bold text-slate-600 hover:text-slate-950 cursor-pointer"
+                              >
+                                Tutup ✕
+                              </button>
+                            </div>
+
+                            <div className="flex flex-wrap items-baseline justify-between gap-2">
+                              <h4 className="text-sm font-black text-[#181615]">
+                                {openInRow.topic}
+                              </h4>
+                              {openInRow.hashtag && (
+                                <span className="text-[11px] font-mono text-[#9E7B66]">
+                                  {openInRow.hashtag}
+                                </span>
+                              )}
+                            </div>
+
+                            <p className="text-xs text-slate-700 leading-relaxed">
+                              {openInRow.insight || openInRow.sampleCaption}
+                            </p>
+
+                            {openInRow.sampleCaption &&
+                              openInRow.insight &&
+                              openInRow.sampleCaption !== openInRow.insight && (
+                                <div className="rounded-2xl bg-white border border-[#EDE5DC] p-3 text-[11px] text-slate-600 italic">
+                                  “{openInRow.sampleCaption}”
+                                </div>
+                              )}
+                          </div>
+                        )}
                       </div>
-                    )}
-                    <p className="text-[11px] text-slate-600 leading-relaxed">
-                      {t.insight || t.sampleCaption}
-                    </p>
-                  </div>
-                ))}
+                    );
+                  }
+                )}
               </div>
             </div>
 
