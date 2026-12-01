@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import {
   findMentionedProducts,
   TALAKA_PRODUCTS,
@@ -5,7 +6,9 @@ import {
 import {
   askKakTalaServer,
   fetchCatalogSummaryText,
+  getServerConfig,
   lookupOrderStatusMessage,
+  supabaseRest,
 } from './talakaServer.js';
 
 const MAX_HISTORY_TURNS = 8;
@@ -14,9 +17,9 @@ function buildSystemPrompt(catalog) {
   return [
     'Kamu adalah Kak Tala, AI Customer Service & Teman Gaya jujur dari toko fashion Talaka.ai di Telegram.',
     'Jawab dalam Bahasa Indonesia ramah, hangat, jujur soal proporsi TB/BB, ringkas (maks 4 kalimat), tanpa menyebut angka stok persis (cukup Tersedia / Stok Sedikit / Habis).',
-    'PENTING: Kamu BISA mengirim foto produk langsung di Telegram! JANGAN pernah bilang "belum bisa mengirim gambar/foto". Cukup sebutkan nama produk beserta kode SKU-nya (misal SNK-006, KMJ-010) agar sistem otomatis mengirimkan fotonya ke pelanggan.',
+    'PENTING: Kamu BISA mengirim foto produk langsung di Telegram! JANGAN pernah bilang "belum bisa mengirim gambar/foto". Cukup sebutkan nama produk beserta kode SKU-nya (misal SNK-006, TSH-005) agar sistem otomatis mengirimkan fotonya ke pelanggan.',
     'Jangan pakai tabel atau heading.',
-    'Jika pelanggan ingin checkout, arahkan untuk sebutkan Nama, Alamat, dan Metode Bayar atau klik checkout di web Talaka.ai.',
+    'Jika pelanggan ingin checkout/beli, konfirmasi nama produk + SKU (serta warna/ukuran bila sudah disebut) lalu arahkan mereka klik tombol "Lanjut Checkout di Web" di bawah pesan ini — riwayat obrolan Telegram dan kartu checkout sudah otomatis tersimpan di sana.',
     '',
     'KATALOG LIVE TALAKA:',
     catalog,
@@ -57,6 +60,90 @@ function resolveTelegramPhotos({ incomingText, reply, history = [] }) {
 
   const limit = wantsPhoto ? 3 : 2;
   return matched.filter((p) => p.image).slice(0, limit);
+}
+
+function pickMentionedVariant(product, combinedText) {
+  const lower = combinedText.toLowerCase();
+  const color =
+    product.colors?.find((c) => lower.includes(c.toLowerCase())) ||
+    product.colors?.[0] ||
+    '';
+  const sizeKeys = Object.keys(product.sizes?.[color] || {});
+  const size =
+    sizeKeys.find((sz) =>
+      new RegExp(`\\b${sz.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(
+        combinedText
+      )
+    ) ||
+    sizeKeys.find((sz) => Number(product.sizes?.[color]?.[sz] || 0) > 0) ||
+    sizeKeys[0] ||
+    '';
+  return { sku: product.sku, color, size, qty: 1 };
+}
+
+async function buildCheckoutHandoff({
+  incomingText,
+  reply,
+  history = [],
+  firstName = '',
+}) {
+  const wantsCheckout =
+    /\b(checkout|cekout|check\s*out|beli|pesan|order|ambil|jadi)\b/i.test(incomingText) ||
+    /\b(lanjut checkout|web talaka|tombol checkout)\b/i.test(reply);
+  if (!wantsCheckout) return null;
+
+  let products = findMentionedProducts(reply, TALAKA_PRODUCTS);
+  if (products.length === 0) {
+    products = findMentionedProducts(incomingText, TALAKA_PRODUCTS);
+  }
+  if (products.length === 0) {
+    for (let i = history.length - 1; i >= 0; i -= 1) {
+      const prev = findMentionedProducts(history[i]?.content || '', TALAKA_PRODUCTS);
+      if (prev.length > 0) {
+        products = prev;
+        break;
+      }
+    }
+  }
+  if (products.length === 0) return null;
+
+  const recentMsgs = [
+    ...history.slice(-4),
+    { role: 'user', content: incomingText },
+    { role: 'assistant', content: reply },
+  ];
+  const combinedText = recentMsgs.map((m) => m.content).join('\n');
+
+  const payload = {
+    s: String(firstName || '').slice(0, 40),
+    i: products.slice(0, 3).map((p) => pickMentionedVariant(p, combinedText)),
+    h: recentMsgs.map((m) => ({
+      r: m.role === 'assistant' ? 'a' : 'u',
+      c: String(m.content || '').slice(0, 260),
+    })),
+  };
+
+  const { publicAppUrl } = getServerConfig();
+  const shortCode = crypto.randomBytes(4).toString('hex').slice(0, 6);
+  const saved = await supabaseRest('chat_messages', {
+    method: 'POST',
+    body: {
+      session_id: `tg-${shortCode}`,
+      username: String(firstName || 'telegram').slice(0, 40),
+      role: 'assistant',
+      content: JSON.stringify(payload),
+      page_context: 'telegram-handoff',
+    },
+  });
+
+  const url = saved
+    ? `${publicAppUrl}/?tg=${shortCode}`
+    : `${publicAppUrl}/?tg_checkout=${Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')}`;
+  const replyMarkup = publicAppUrl.startsWith('https://')
+    ? { inline_keyboard: [[{ text: '🛒 Lanjut Checkout di Web', url }]] }
+    : undefined;
+
+  return { url, replyMarkup };
 }
 
 /**
@@ -102,11 +189,19 @@ export async function buildTelegramReply({ incomingText, firstName = '', history
     reply: finalReply,
     history,
   });
+  const checkout = await buildCheckoutHandoff({
+    incomingText: text,
+    reply: finalReply,
+    history,
+    firstName,
+  });
 
   return {
     reply: finalReply,
     resetHistory: false,
     useHistory: true,
     photos,
+    checkoutUrl: checkout?.url || '',
+    replyMarkup: checkout?.replyMarkup,
   };
 }

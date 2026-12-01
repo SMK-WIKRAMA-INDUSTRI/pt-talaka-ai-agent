@@ -44,7 +44,10 @@ const CALL_STATE_ASSETS = {
   error: talaTeleponBingung,
 };
 
-const UTTERANCE_SILENCE_MS = 650;
+const UTTERANCE_SILENCE_MS = 900;
+const VOICE_START_RMS = 3.2;
+const VOICE_HOLD_RMS = 2.4;
+const VOICE_START_FRAMES = 3;
 
 function isClosingThanks(transcript) {
   const text = String(transcript || '').toLowerCase();
@@ -322,10 +325,16 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
     recorderRef.current = recorder;
 
     let hasSpoken = false;
+    let voicedFrames = 0;
+    let maxObservedRms = 0;
     let isWaiting = startsWaiting;
     let lastVoiceAt = Date.now();
     const startedAt = Date.now();
     let stoppedManually = false;
+
+    if (audioCtxRef.current?.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
 
     recorder.ondataavailable = (ev) => {
       if (ev.data && ev.data.size > 0) {
@@ -350,7 +359,10 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         type: (recorder.mimeType || 'audio/webm').split(';')[0],
       });
 
-      if ((!hasSpoken && !stoppedManually) || blob.size < 3500) {
+      const analyserDeadWithAudio =
+        maxObservedRms === 0 && blob.size >= 8000;
+
+      if ((!hasSpoken && !stoppedManually && !analyserDeadWithAudio) || blob.size < 3500) {
         if (isActiveRef.current) startListeningRef.current?.();
         return;
       }
@@ -457,7 +469,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
       }
     };
 
-    recorder.start();
+    recorder.start(250);
 
     const analyser = analyserRef.current;
     const dataArray = analyser ? new Uint8Array(analyser.frequencyBinCount) : null;
@@ -480,16 +492,26 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
           sum += val * val;
         }
         const rms = Math.sqrt(sum / dataArray.length) * 100;
+        if (rms > maxObservedRms) maxObservedRms = rms;
         const normalized = Math.min(100, Math.round(rms * 5));
         setMicLevel(normalized);
 
-        if (rms > 2.4) {
-          if (isWaiting) {
-            isWaiting = false;
-            waitingRef.current = false;
-            setCallState('listening');
+        if (!hasSpoken) {
+          if (rms > VOICE_START_RMS) {
+            voicedFrames += 1;
+            if (voicedFrames >= VOICE_START_FRAMES) {
+              if (isWaiting) {
+                isWaiting = false;
+                waitingRef.current = false;
+                setCallState('listening');
+              }
+              hasSpoken = true;
+              lastVoiceAt = Date.now();
+            }
+          } else {
+            voicedFrames = 0;
           }
-          hasSpoken = true;
+        } else if (rms > VOICE_HOLD_RMS) {
           lastVoiceAt = Date.now();
         }
       }
@@ -544,13 +566,48 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
       }
 
       try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: true,
-            noiseSuppression: true,
-            autoGainControl: true,
-          },
-        });
+        let stream;
+        try {
+          stream = await navigator.mediaDevices.getUserMedia({
+            audio: {
+              echoCancellation: true,
+              noiseSuppression: true,
+              autoGainControl: true,
+            },
+          });
+        } catch (firstErr) {
+          const name = firstErr?.name || '';
+          if (
+            name === 'NotReadableError' ||
+            name === 'TrackStartError' ||
+            name === 'OverconstrainedError'
+          ) {
+            await new Promise((r) => setTimeout(r, 250));
+            if (cancelled || !isActiveRef.current) return;
+            try {
+              stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+            } catch (secondErr) {
+              // Fallback jika perangkat mic default Windows bermasalah (mis. virtual/Bluetooth mic)
+              const devices =
+                (await navigator.mediaDevices.enumerateDevices?.().catch(() => [])) || [];
+              const mics = devices.filter((d) => d.kind === 'audioinput' && d.deviceId);
+              for (const mic of mics) {
+                if (cancelled || !isActiveRef.current) return;
+                try {
+                  stream = await navigator.mediaDevices.getUserMedia({
+                    audio: { deviceId: { exact: mic.deviceId } },
+                  });
+                  break;
+                } catch {
+                  // Coba perangkat audioinput berikutnya
+                }
+              }
+              if (!stream) throw secondErr;
+            }
+          } else {
+            throw firstErr;
+          }
+        }
         if (cancelled || !isActiveRef.current) {
           stream.getTracks().forEach((t) => t.stop());
           return;
@@ -559,13 +616,20 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
 
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
         if (AudioCtx) {
-          const ctx = new AudioCtx();
-          const source = ctx.createMediaStreamSource(stream);
-          const analyser = ctx.createAnalyser();
-          analyser.fftSize = 512;
-          source.connect(analyser);
-          audioCtxRef.current = ctx;
-          analyserRef.current = analyser;
+          try {
+            const ctx = new AudioCtx();
+            if (ctx.state === 'suspended') {
+              await ctx.resume().catch(() => {});
+            }
+            const source = ctx.createMediaStreamSource(stream);
+            const analyser = ctx.createAnalyser();
+            analyser.fftSize = 512;
+            source.connect(analyser);
+            audioCtxRef.current = ctx;
+            analyserRef.current = analyser;
+          } catch {
+            // Tetap lanjut dengan MediaRecorder walau AudioContext dibatasi browser
+          }
         }
 
         if (cancelled || !isActiveRef.current) return;
@@ -574,17 +638,27 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
         speakAndThen(greeting, () => startListeningRef.current?.(), {
           preferBrowserId: true,
         });
-      } catch {
+      } catch (err) {
         if (!cancelled) {
-          setCallError(
-            'Akses mikrofon ditolak. Izinkan mikrofon di browser untuk mulai telepon.'
-          );
+          const errName = err?.name || '';
+          const msg =
+            errName === 'NotFoundError' || errName === 'DevicesNotFoundError'
+              ? 'Mikrofon tidak ditemukan di perangkat ini. Cek sambungan mic/headset lalu coba lagi.'
+              : errName === 'NotReadableError' || errName === 'TrackStartError'
+                ? 'Mikrofon sedang dipakai aplikasi lain. Tutup aplikasi lain yang memakai mic lalu coba lagi.'
+                : errName === 'NotAllowedError' || errName === 'PermissionDeniedError'
+                  ? 'Akses mikrofon ditolak. Izinkan mikrofon di browser untuk mulai telepon.'
+                  : err?.message || 'Gagal mengakses mikrofon di browser.';
+          setCallError(msg);
           setCallState('error');
         }
       }
     }
 
-    initCall();
+    // Tunda 60ms agar React StrictMode double-mount tidak memanggil getUserMedia 2x bersamaan
+    const initTimer = setTimeout(() => {
+      if (!cancelled) initCall();
+    }, 60);
 
     const timer = setInterval(() => {
       setElapsedSec((s) => s + 1);
@@ -592,6 +666,7 @@ function VoiceCallSession({ onClose, botName, onCallTurn }) {
 
     return () => {
       cancelled = true;
+      clearTimeout(initTimer);
       clearInterval(timer);
       if (partingTimerRef.current) {
         clearTimeout(partingTimerRef.current);

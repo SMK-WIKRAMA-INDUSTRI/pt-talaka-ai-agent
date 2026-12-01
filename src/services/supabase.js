@@ -881,17 +881,48 @@ export async function saveAiReportToDb(report) {
   };
 }
 
-export async function fetchRecentChatMessagesFromDb(limit = 40) {
+export async function fetchRecentChatMessagesFromDb(
+  limit = 40,
+  { excludeAdmin = false } = {}
+) {
   if (!supabase) return [];
-  const { data, error } = await supabase
+  let query = supabase
     .from('chat_messages')
     .select('id, session_id, username, role, content, page_context, created_at')
+    .neq('page_context', 'telegram-handoff')
     .order('created_at', { ascending: false })
     .limit(limit);
+
+  if (excludeAdmin) {
+    query = query.neq('username', 'admin');
+  }
+
+  const { data, error } = await query;
 
   if (error) {
     console.warn('Supabase fetchRecentChatMessages error:', error.message);
     return [];
   }
   return data || [];
+}
+
+export async function fetchTelegramHandoffByCode(code) {
+  const cleanCode = String(code || '').replace(/[^a-zA-Z0-9_-]/g, '');
+  if (!supabase || !cleanCode) return null;
+
+  const { data, error } = await supabase
+    .from('chat_messages')
+    .select('content')
+    .eq('session_id', `tg-${cleanCode}`)
+    .eq('page_context', 'telegram-handoff')
+    .order('created_at', { ascending: false })
+    .limit(1)
+    .maybeSingle();
+
+  if (error || !data?.content) return null;
+  try {
+    return JSON.parse(data.content);
+  } catch {
+    return null;
+  }
 }

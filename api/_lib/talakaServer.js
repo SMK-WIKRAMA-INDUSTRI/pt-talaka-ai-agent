@@ -33,6 +33,13 @@ export function getServerConfig() {
     midtransServerKey: (process.env.MIDTRANS_SERVER_KEY || '').trim(),
     midtransIsProduction:
       (process.env.MIDTRANS_IS_PRODUCTION || '').trim().toLowerCase() === 'true',
+    publicAppUrl: (
+      process.env.PUBLIC_APP_URL ||
+      process.env.VITE_PUBLIC_APP_URL ||
+      'https://talaka-two.vercel.app'
+    )
+      .trim()
+      .replace(/\/+$/, ''),
   };
 }
 
@@ -170,7 +177,9 @@ export async function lookupOrderStatusMessage(orderCodeRaw) {
     .join('\n');
 }
 
-export async function sendTelegramMessage(chatId, text, overrideToken = '') {
+export async function sendTelegramMessage(chatId, text, options = {}) {
+  const overrideToken = typeof options === 'string' ? options : options?.overrideToken || '';
+  const replyMarkup = typeof options === 'object' ? options?.replyMarkup : undefined;
   const token = (overrideToken || getServerConfig().telegramBotToken || '').trim();
   if (!token || !chatId || !text) {
     return { sent: false, reason: 'TELEGRAM_BOT_TOKEN atau chatId belum diatur.' };
@@ -184,7 +193,11 @@ export async function sendTelegramMessage(chatId, text, overrideToken = '') {
     fetch(url, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ chat_id: String(chatId).trim(), ...body }),
+      body: JSON.stringify({
+        chat_id: String(chatId).trim(),
+        ...(replyMarkup ? { reply_markup: replyMarkup } : {}),
+        ...body,
+      }),
     });
 
   let res = await send({ text: markdownText, parse_mode: 'Markdown' });

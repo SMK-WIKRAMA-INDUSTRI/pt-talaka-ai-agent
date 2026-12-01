@@ -18,6 +18,7 @@ export default function AdminBotsTab() {
   const [isTesting, setIsTesting] = useState(false);
   const [botLogs, setBotLogs] = useState([]);
   const [isLoadingLogs, setIsLoadingLogs] = useState(true);
+  const [hideAdminLogs, setHideAdminLogs] = useState(true);
 
   const origin =
     typeof window !== 'undefined'
@@ -27,9 +28,20 @@ export default function AdminBotsTab() {
   const telegramWebhookUrl = `${origin}/api/telegram-webhook`;
   const whatsappWebhookUrl = `${origin}/api/whatsapp-webhook`;
 
+  const loadLogs = () => {
+    setIsLoadingLogs(true);
+    return fetchRecentChatMessagesFromDb(50)
+      .then((rows) => {
+        setBotLogs(rows);
+      })
+      .finally(() => {
+        setIsLoadingLogs(false);
+      });
+  };
+
   useEffect(() => {
     let active = true;
-    fetchRecentChatMessagesFromDb(25)
+    fetchRecentChatMessagesFromDb(50)
       .then((rows) => {
         if (!active) return;
         setBotLogs(rows);
@@ -225,46 +237,106 @@ export default function AdminBotsTab() {
 
       {/* Recent Omnichannel Chat Logs */}
       <div className="rounded-3xl bg-white border border-[#E6DDD4] p-5 space-y-3 shadow-2xs">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-extrabold text-slate-950 flex items-center gap-1.5">
             <Bot className="w-4 h-4 text-[#9E7B66]" />
             <span>Log Percakapan Terbaru (Web / Telegram / WhatsApp)</span>
           </div>
-          <span className="text-[10px] font-mono text-slate-400">
-            SUPABASE chat_messages
-          </span>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => setHideAdminLogs((prev) => !prev)}
+              className={`rounded-xl border px-2.5 py-1 text-[10px] font-bold transition cursor-pointer ${
+                hideAdminLogs
+                  ? 'border-[#9E7B66] bg-[#FDF8F5] text-[#7F5E4A]'
+                  : 'border-slate-200 bg-white text-slate-600'
+              }`}
+              title="Filter log pelanggan asli vs akun admin"
+            >
+              {hideAdminLogs ? 'Pelanggan Saja (Non-Admin)' : 'Semua User'}
+            </button>
+            <button
+              type="button"
+              onClick={loadLogs}
+              disabled={isLoadingLogs}
+              className="rounded-xl border border-slate-200 bg-white px-2.5 py-1 text-[10px] font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer inline-flex items-center gap-1"
+            >
+              <RefreshCw className={`w-3 h-3 ${isLoadingLogs ? 'animate-spin' : ''}`} />
+              <span>Muat Ulang</span>
+            </button>
+          </div>
         </div>
 
-        {isLoadingLogs ? (
-          <div className="text-xs text-slate-500 py-4 text-center">
-            Memuat log percakapan...
-          </div>
-        ) : botLogs.length === 0 ? (
-          <div className="text-xs text-slate-500 py-4 text-center">
-            Belum ada log chat tersimpan di Supabase.
-          </div>
-        ) : (
-          <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
-            {botLogs.slice(0, 15).map((log) => (
-              <div
-                key={log.id}
-                className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4]/80 p-3 text-xs flex items-start justify-between gap-3"
-              >
-                <div className="min-w-0 space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="font-mono text-[10px] font-bold uppercase text-[#9E7B66]">
-                      {log.page_context || 'web'}
-                    </span>
-                    <span className="font-bold text-slate-900">
-                      {log.role === 'user' ? `@${log.username}` : 'Kak Tala'}
-                    </span>
-                  </div>
-                  <p className="text-slate-700 line-clamp-2">{log.content}</p>
-                </div>
+        {(() => {
+          const customerLogs = botLogs.filter(
+            (l) => (l.username || '').toLowerCase() !== 'admin'
+          );
+          const visibleLogs = hideAdminLogs ? customerLogs : botLogs;
+
+          if (isLoadingLogs) {
+            return (
+              <div className="text-xs text-slate-500 py-4 text-center">
+                Memuat log percakapan...
               </div>
-            ))}
-          </div>
-        )}
+            );
+          }
+          if (visibleLogs.length === 0) {
+            return (
+              <div className="text-xs text-slate-500 py-4 text-center space-y-2">
+                <div>
+                  {hideAdminLogs && botLogs.length > 0
+                    ? `Belum ada percakapan dari pelanggan non-admin (${botLogs.length} log berasal dari @admin).`
+                    : 'Belum ada log chat tersimpan di Supabase.'}
+                </div>
+                {hideAdminLogs && botLogs.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setHideAdminLogs(false)}
+                    className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-1 text-[11px] font-bold text-slate-700 hover:bg-slate-100 cursor-pointer"
+                  >
+                    Tampilkan Semua User
+                  </button>
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <div className="space-y-2 max-h-72 overflow-y-auto pr-1">
+              {visibleLogs.slice(0, 25).map((log) => {
+                const channel =
+                  log.page_context === 'telegram-bot'
+                    ? 'TELEGRAM'
+                    : log.page_context === 'whatsapp-bot'
+                      ? 'WHATSAPP'
+                      : 'WEB';
+                return (
+                  <div
+                    key={log.id}
+                    className="rounded-2xl bg-[#FAF7F4] border border-[#E6DDD4]/80 p-3 text-xs flex items-start justify-between gap-3"
+                  >
+                    <div className="min-w-0 space-y-0.5">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="rounded-md bg-white border border-[#E6DDD4] px-1.5 py-0.5 font-mono text-[9px] font-bold text-[#9E7B66]">
+                          {channel}
+                        </span>
+                        <span className="font-mono text-[10px] font-bold uppercase text-slate-500">
+                          {log.page_context || 'web'}
+                        </span>
+                        <span className="font-bold text-slate-900">
+                          {log.role === 'user'
+                            ? `@${log.username || 'guest'}`
+                            : 'Kak Tala'}
+                        </span>
+                      </div>
+                      <p className="text-slate-700 line-clamp-2">{log.content}</p>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          );
+        })()}
       </div>
     </div>
   );

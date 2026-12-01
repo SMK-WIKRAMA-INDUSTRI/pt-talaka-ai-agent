@@ -53,6 +53,7 @@ import {
   fetchLiveProducts,
   fetchNotificationsFromDb,
   fetchOrdersFromDb,
+  fetchTelegramHandoffByCode,
   isSupabaseConfigured,
   lookupOrderByCodeOrTracking,
   markNotificationsReadInDb,
@@ -148,6 +149,59 @@ function writeStorage(key, value) {
   }
 }
 
+function buildMessagesFromHandoffPayload(payload) {
+  const restored = Array.isArray(payload?.h)
+    ? payload.h
+        .filter((m) => m && m.c)
+        .map((m) => ({
+          role: m.r === 'a' ? 'assistant' : 'user',
+          content: String(m.c),
+        }))
+    : [];
+
+  const items = Array.isArray(payload?.i) ? payload.i.filter((it) => it?.sku) : [];
+  if (items.length > 0) {
+    const draft = {
+      items: items.map((it) => ({
+        sku: it.sku,
+        color: it.color || '',
+        size: it.size || '',
+        qty: Number(it.qty) || 1,
+      })),
+      customerName: payload.s || '',
+      customerPhone: '',
+      shippingAddress: '',
+      paymentMethod: 'COD',
+    };
+    const senderLabel = payload.s ? ` Kak ${payload.s}` : ' Kak';
+    restored.push({
+      role: 'assistant',
+      content: `Halo${senderLabel}! Obrolan kamu dari **Telegram** sudah aku simpan ke sini. Silakan cek detail produk & lengkapi alamat pengiriman di kartu checkout bawah ya! ✨\n[TALAKA_CHECKOUT]${JSON.stringify(draft)}[/TALAKA_CHECKOUT]`,
+    });
+  }
+
+  return restored;
+}
+
+function loadTelegramCheckoutMessages() {
+  if (typeof window === 'undefined') return { messages: [], hasHandoff: false, shortCode: '' };
+  try {
+    const params = new URLSearchParams(window.location.search);
+    const shortCode = params.get('tg') || '';
+    const token = params.get('tg_checkout');
+    if (!token) return { messages: [], hasHandoff: false, shortCode };
+    const b64 = token.replace(/-/g, '+').replace(/_/g, '/');
+    const padded = b64 + '==='.slice((b64.length + 3) % 4);
+    const bin = window.atob(padded);
+    const bytes = Uint8Array.from(bin, (c) => c.charCodeAt(0));
+    const payload = JSON.parse(new TextDecoder().decode(bytes));
+    const restored = buildMessagesFromHandoffPayload(payload);
+    return { messages: restored, hasHandoff: restored.length > 0, shortCode };
+  } catch {
+    return { messages: [], hasHandoff: false, shortCode: '' };
+  }
+}
+
 export default function App() {
   const [pathname, setPathname] = useState(() =>
     typeof window !== 'undefined' ? window.location.pathname : '/'
@@ -186,7 +240,8 @@ export default function App() {
   const [activePageContext, setActivePageContext] = useState('beranda');
   const [maxPriceFilter, _setMaxPriceFilter] = useState(null);
 
-  const [messages, setMessages] = useState([]);
+  const [telegramHandoff] = useState(() => loadTelegramCheckoutMessages());
+  const [messages, setMessages] = useState(() => telegramHandoff.messages);
   const [input, setInput] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
   const [isTyping, setIsTyping] = useState(false);
@@ -242,6 +297,40 @@ export default function App() {
   useEffect(() => {
     messagesRef.current = messages;
   }, [messages]);
+
+  useEffect(() => {
+    if (!telegramHandoff.hasHandoff && !telegramHandoff.shortCode) return;
+    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+
+    if (telegramHandoff.hasHandoff) {
+      const timer = setTimeout(() => {
+        chatWorkspaceRef.current?.scrollIntoView({
+          behavior: 'smooth',
+          block: 'start',
+        });
+      }, 300);
+      return () => clearTimeout(timer);
+    }
+
+    let active = true;
+    fetchTelegramHandoffByCode(telegramHandoff.shortCode).then((payload) => {
+      if (!active || !payload) return;
+      const restored = buildMessagesFromHandoffPayload(payload);
+      if (restored.length > 0) {
+        setMessages(restored);
+        setTimeout(() => {
+          chatWorkspaceRef.current?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'start',
+          });
+        }, 250);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [telegramHandoff.hasHandoff, telegramHandoff.shortCode]);
 
   useEffect(() => {
     if (!isSending) return;

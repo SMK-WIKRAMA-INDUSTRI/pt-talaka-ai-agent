@@ -26,7 +26,7 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true, skipped: true });
     }
 
-    const { reply: replyText } = await buildTelegramReply({
+    const { reply: replyText, replyMarkup } = await buildTelegramReply({
       incomingText,
       firstName: msg?.from?.first_name || '',
     });
@@ -54,7 +54,7 @@ export default async function handler(req, res) {
       ],
     });
 
-    const tgResult = await sendTelegramMessage(chatId, replyText);
+    const tgResult = await sendTelegramMessage(chatId, replyText, { replyMarkup });
     return res.status(200).json({ ok: true, telegram: tgResult });
   } catch (err) {
     console.error('Telegram webhook error:', err);

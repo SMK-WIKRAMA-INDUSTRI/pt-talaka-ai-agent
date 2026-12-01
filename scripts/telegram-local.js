@@ -26,7 +26,7 @@ loadEnvFile(path.join(ROOT, '.env'));
 loadEnvFile(path.join(ROOT, '.env.local'));
 
 // Import setelah env dimuat agar getServerConfig membaca token & API key
-const { sendTelegramMessage, sendTelegramPhoto } = await import(
+const { sendTelegramMessage, sendTelegramPhoto, supabaseRest } = await import(
   '../api/_lib/talakaServer.js'
 );
 const { buildTelegramReply } = await import('../api/_lib/telegramBot.js');
@@ -71,11 +71,12 @@ async function handleMessage(msg) {
 
   const history = chatHistories.get(chatId) || [];
   try {
-    const { reply, resetHistory, useHistory, photos } = await buildTelegramReply({
-      incomingText: text,
-      firstName: msg.from?.first_name || '',
-      history,
-    });
+    const { reply, resetHistory, useHistory, photos, checkoutUrl, replyMarkup } =
+      await buildTelegramReply({
+        incomingText: text,
+        firstName: msg.from?.first_name || '',
+        history,
+      });
 
     if (resetHistory) chatHistories.delete(chatId);
     if (useHistory) {
@@ -86,7 +87,33 @@ async function handleMessage(msg) {
       ].slice(-16));
     }
 
-    const result = await sendTelegramMessage(chatId, reply);
+    const senderUsername =
+      msg.from?.username || msg.from?.first_name || `tg_${chatId}`;
+    supabaseRest('chat_messages', {
+      method: 'POST',
+      body: [
+        {
+          session_id: `telegram-${chatId}`,
+          username: senderUsername,
+          role: 'user',
+          content: text,
+          page_context: 'telegram-bot',
+        },
+        {
+          session_id: `telegram-${chatId}`,
+          username: senderUsername,
+          role: 'assistant',
+          content: reply,
+          page_context: 'telegram-bot',
+        },
+      ],
+    }).catch(() => {});
+
+    const messageText =
+      checkoutUrl && !replyMarkup
+        ? `${reply}\n\n🛒 Lanjut checkout di web: ${checkoutUrl}`
+        : reply;
+    const result = await sendTelegramMessage(chatId, messageText, { replyMarkup });
     if (result.sent) {
       log(`-> ${name}: ${reply.replace(/\s+/g, ' ').slice(0, 120)}...`);
     } else {
