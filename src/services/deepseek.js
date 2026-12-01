@@ -11,7 +11,7 @@ const isLocalHost =
 
 const NETRA_API_URL = isLocalHost
   ? '/api/netra/v1/chat/completions'
-  : 'https://api.netra.sh/v1/chat/completions';
+  : '/api/netra-chat';
 const DEEPSEEK_API_URL = 'https://api.deepseek.com/chat/completions';
 
 export function getDeepSeekApiKey() {

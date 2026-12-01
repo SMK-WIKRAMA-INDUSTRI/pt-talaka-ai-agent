@@ -1034,9 +1034,17 @@ export default function App() {
 
     try {
       let reply = '';
+      const isPureGreeting =
+        !currentImage &&
+        !currentPdf &&
+        /^(halo+|hai+|hi+|hello+|helo+|p+|permisi|assalamu.?alaikum|selamat (pagi|siang|sore|malam))[\s!.,?]*$/i.test(
+          rawText
+        );
 
-      // Jika ada 1 foto baju diupload dan Gemini aktif -> gunakan Search Baju by Foto (Gemini Vision)
-      if (currentImage?.dataUrl && hasGeminiApiKey()) {
+      if (isPureGreeting) {
+        reply = `Halo Kak! Aku ${displayBotName}, asisten gaya Talaka.ai. Lagi cari outfit, sneaker, atau mau cek ukuran TB/BB? Langsung ceritain aja kebutuhanmu ya! ✨`;
+      } else if (currentImage?.dataUrl && hasGeminiApiKey()) {
+        // Jika ada 1 foto baju diupload dan Gemini aktif -> gunakan Search Baju by Foto (Gemini Vision)
         reply = await searchCatalogByPhoto({
           imageDataUrl: currentImage.dataUrl,
           products,
