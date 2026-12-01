@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
   CreditCard,
+  FileDown,
   MapPin,
   Package,
   Phone,
@@ -10,6 +11,7 @@ import {
   Truck,
   User,
 } from 'lucide-react';
+import { exportOrderReceiptPdf } from '../services/pdfService';
 import {
   hasMidtransClientKey,
   openMidtransPayment,
@@ -349,6 +351,19 @@ export default function ChatCheckoutCard({
                   </span>
                 </button>
               ))}
+            <button
+              type="button"
+              onClick={() =>
+                exportOrderReceiptPdf(createdOrder, {
+                  isPaid: paymentStatus === 'paid',
+                })
+              }
+              className="inline-flex items-center gap-1 rounded-xl border border-slate-300 bg-white text-slate-800 px-3 py-1.5 text-[11px] font-bold hover:bg-slate-50 transition cursor-pointer"
+              title="Download Struk Digital Resmi Talaka (PDF)"
+            >
+              <FileDown className="w-3.5 h-3.5 text-[#9E7B66]" />
+              <span>Struk PDF</span>
+            </button>
             {onOpenMyOrders && (
               <button
                 type="button"

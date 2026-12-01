@@ -64,7 +64,7 @@ export function extractSearchConstraints(queryText = '', fallbackBudget = null) 
 }
 
 export function searchCatalogProducts(products = TALAKA_PRODUCTS, queryText = '', options = {}) {
-  const { limit = 8, maxBudget = null, activePageContext = '', history = [] } = options;
+  const { limit = 3, maxBudget = null, activePageContext = '', history = [] } = options;
   const { skus, maxPrice, wantsAllInCategory, tokens } = extractSearchConstraints(
     queryText,
     maxBudget
@@ -118,13 +118,13 @@ export function searchCatalogProducts(products = TALAKA_PRODUCTS, queryText = ''
   scored.sort((a, b) => b.score - a.score);
 
   const positive = scored.filter((item) => item.score > 0).map((item) => item.product);
-  const cap = wantsAllInCategory ? Math.min(products.length, 24) : limit;
+  const cap = wantsAllInCategory ? Math.min(products.length, 8) : limit;
 
   if (positive.length > 0) {
     return positive.slice(0, cap);
   }
 
-  // Fallback jika query masih umum (misal sapaan): ambil 6 item representatif lintas kategori
+  // Fallback jika query masih umum: ambil maks 3 item representatif lintas kategori
   const byCategory = [];
   const seenCats = new Set();
   for (const p of products) {
@@ -132,7 +132,7 @@ export function searchCatalogProducts(products = TALAKA_PRODUCTS, queryText = ''
       seenCats.add(p.category);
       byCategory.push(p);
     }
-    if (byCategory.length >= Math.min(limit, 6)) break;
+    if (byCategory.length >= Math.min(limit, 3)) break;
   }
   return byCategory;
 }
@@ -214,7 +214,7 @@ export function buildRelevantCatalogKnowledge({
   activePageContext = '',
   showExactStock = false,
   maxBudget = null,
-  limit = 8,
+  limit = 3,
 } = {}) {
   const sizeLines = TALAKA_SIZE_CHART.map(
     (row) => `- ${row.size}: TB ${row.tb} | BB ${row.bb} (${row.note})`

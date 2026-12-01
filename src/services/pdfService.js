@@ -449,3 +449,234 @@ export async function exportLookbookPdf({
   const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '');
   doc.save(`Talaka-Lookbook-${stamp}.pdf`);
 }
+
+/**
+ * Generate & download Struk / Bukti Transaksi Resmi Talaka (PDF) lengkap dengan
+ * watermark diagonal resmi sebagai syarat klaim retur / tukar ukuran 7 hari.
+ */
+export function exportOrderReceiptPdf(order, { isPaid = false } = {}) {
+  if (!order) return;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const pageW = doc.internal.pageSize.getWidth();
+  const pageH = doc.internal.pageSize.getHeight();
+  const marginX = 16;
+  const contentW = pageW - marginX * 2;
+
+  // Watermark diagonal resmi di latar belakang
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(40);
+  doc.setTextColor(238, 230, 224);
+  doc.text('TALAKA OFFICIAL', pageW / 2, pageH / 2 - 12, {
+    align: 'center',
+    angle: 32,
+  });
+  doc.setFontSize(16);
+  doc.text('BUKTI TRANSAKSI RESMI · TALAKA.AI', pageW / 2, pageH / 2 + 8, {
+    align: 'center',
+    angle: 32,
+  });
+
+  // Header gelap resmi
+  doc.setFillColor(15, 23, 42);
+  doc.rect(0, 0, pageW, 34, 'F');
+  doc.setFillColor(158, 123, 102);
+  doc.rect(0, 34, pageW, 2, 'F');
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(17);
+  doc.text('TALAKA.AI', marginX, 15);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(214, 183, 165);
+  doc.text('PT TALAKA SINAR REKAYASA · STRUK DIGITAL RESMI', marginX, 22);
+
+  doc.setTextColor(255, 255, 255);
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(11);
+  doc.text(sanitizeForPdf(order.orderCode || 'TLK-ORDER'), pageW - marginX, 15, {
+    align: 'right',
+  });
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  const createdStr = order.createdAt
+    ? new Date(order.createdAt).toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : new Date().toLocaleDateString('id-ID');
+  doc.text(`Tanggal: ${sanitizeForPdf(createdStr)}`, pageW - marginX, 22, {
+    align: 'right',
+  });
+
+  let y = 46;
+
+  // Badge status pembayaran & stempel resmi
+  const paidLabel =
+    isPaid ||
+    /lunas|paid|settlement/i.test(String(order.paymentStatus || '')) ||
+    order.status === 'selesai'
+      ? 'LUNAS · TERVERIFIKASI'
+      : order.paymentMethod === 'COD'
+        ? 'COD · BAYAR DI TEMPAT'
+        : 'TERCATAT · MENUNGGU KONFIRMASI';
+
+  doc.setFillColor(250, 247, 244);
+  doc.setDrawColor(230, 221, 212);
+  doc.roundedRect(marginX, y, contentW, 28, 3, 3, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(127, 94, 74);
+  doc.text('DATA PENERIMA & PENGIRIMAN', marginX + 4, y + 6.5);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    sanitizeForPdf(`${order.customerName || '-'} (${order.customerPhone || '-'})`),
+    marginX + 4,
+    y + 13
+  );
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8.5);
+  doc.setTextColor(71, 85, 105);
+  const addrLines = doc.splitTextToSize(
+    sanitizeForPdf(`Alamat: ${order.shippingAddress || '-'}`),
+    contentW - 60
+  );
+  doc.text(addrLines.slice(0, 2), marginX + 4, y + 19);
+
+  // Metode & status di kanan kotak
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8.5);
+  doc.setTextColor(15, 23, 42);
+  doc.text(
+    sanitizeForPdf(`Metode: ${order.paymentMethod || 'COD'}`),
+    pageW - marginX - 4,
+    y + 13,
+    { align: 'right' }
+  );
+  doc.setTextColor(5, 150, 105);
+  doc.text(sanitizeForPdf(paidLabel), pageW - marginX - 4, y + 19.5, {
+    align: 'right',
+  });
+
+  y += 36;
+
+  // Tabel Rincian Item
+  doc.setFillColor(15, 23, 42);
+  doc.rect(marginX, y, contentW, 8, 'F');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(255, 255, 255);
+  doc.text('PRODUK', marginX + 3, y + 5.3);
+  doc.text('VARIAN', marginX + 96, y + 5.3);
+  doc.text('QTY', marginX + 136, y + 5.3, { align: 'right' });
+  doc.text('SUBTOTAL', pageW - marginX - 3, y + 5.3, { align: 'right' });
+  y += 8;
+
+  const items = Array.isArray(order.items) ? order.items : [];
+  items.forEach((it, idx) => {
+    const qty = Math.max(1, Number(it.qty) || 1);
+    const price = Number(it.price) || 0;
+    const sub = price * qty;
+    if (idx % 2 === 1) {
+      doc.setFillColor(248, 250, 252);
+      doc.rect(marginX, y, contentW, 9, 'F');
+    }
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(8.5);
+    doc.setTextColor(15, 23, 42);
+    doc.text(sanitizeForPdf(it.name || it.sku || 'Produk').slice(0, 48), marginX + 3, y + 6);
+
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(71, 85, 105);
+    doc.text(
+      sanitizeForPdf(`${it.color || '-'} / ${it.size || '-'}`).slice(0, 22),
+      marginX + 96,
+      y + 6
+    );
+    doc.text(String(qty), marginX + 136, y + 6, { align: 'right' });
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(15, 23, 42);
+    doc.text(`Rp${sub.toLocaleString('id-ID')}`, pageW - marginX - 3, y + 6, {
+      align: 'right',
+    });
+    y += 9;
+  });
+
+  doc.setDrawColor(203, 213, 225);
+  doc.line(marginX, y + 1, pageW - marginX, y + 1);
+  y += 7;
+
+  const totalAmount =
+    Number(order.totalPrice) ||
+    items.reduce((s, it) => s + (Number(it.price) || 0) * (Number(it.qty) || 1), 0);
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(10);
+  doc.setTextColor(71, 85, 105);
+  doc.text('TOTAL PEMBAYARAN', marginX + 3, y + 2);
+  doc.setFontSize(13);
+  doc.setTextColor(15, 23, 42);
+  doc.text(`Rp${totalAmount.toLocaleString('id-ID')}`, pageW - marginX - 3, y + 2, {
+    align: 'right',
+  });
+
+  y += 14;
+
+  // Kotak Syarat Resmi Retur / Refund 7 Hari
+  doc.setFillColor(245, 239, 235);
+  doc.setDrawColor(158, 123, 102);
+  doc.roundedRect(marginX, y, contentW, 30, 3, 3, 'FD');
+
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(9);
+  doc.setTextColor(127, 94, 74);
+  doc.text('SYARAT RESMI RETUR & TUKAR UKURAN (GARANSI 7 HARI)', marginX + 4, y + 7);
+
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(8);
+  doc.setTextColor(51, 65, 85);
+  const terms = [
+    '1. Struk digital ber-watermark resmi Talaka.ai ini wajib dilampirkan saat pengajuan retur/refund.',
+    '2. Pengajuan maksimal 7 hari sejak paket diterima, kondisi produk belum dicuci & hangtag masih utuh.',
+    `3. Kode verifikasi resmi pesanan: ${sanitizeForPdf(order.orderCode || '-')}`,
+  ];
+  doc.text(terms, marginX + 4, y + 13.5, { lineHeightFactor: 1.45 });
+
+  // Stempel resmi kanan bawah
+  doc.setDrawColor(158, 123, 102);
+  doc.setLineWidth(0.7);
+  doc.roundedRect(pageW - marginX - 54, pageH - 42, 54, 18, 2, 2, 'D');
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(8);
+  doc.setTextColor(127, 94, 74);
+  doc.text('VERIFIED OFFICIAL', pageW - marginX - 27, pageH - 34, { align: 'center' });
+  doc.setFontSize(7);
+  doc.text('PT TALAKA SINAR REKAYASA', pageW - marginX - 27, pageH - 28.5, {
+    align: 'center',
+  });
+
+  // Footer
+  doc.setDrawColor(226, 232, 240);
+  doc.setLineWidth(0.3);
+  doc.line(marginX, pageH - 14, pageW - marginX, pageH - 14);
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(7.5);
+  doc.setTextColor(148, 163, 184);
+  doc.text(
+    'Dokumen resmi diterbitkan otomatis oleh Talaka.ai · Sah tanpa tanda tangan basah',
+    marginX,
+    pageH - 9
+  );
+
+  const safeCode = sanitizeForPdf(order.orderCode || 'ORDER').replace(/[^A-Za-z0-9-_]/g, '');
+  doc.save(`Talaka-Struk-${safeCode}.pdf`);
+}

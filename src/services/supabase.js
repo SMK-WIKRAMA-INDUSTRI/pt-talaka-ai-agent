@@ -926,3 +926,104 @@ export async function fetchTelegramHandoffByCode(code) {
     return null;
   }
 }
+
+export function mapSupabaseOAuthUser(authUser) {
+  if (!authUser) return null;
+  const email = String(authUser.email || '').trim();
+  const baseHandle = (
+    authUser.user_metadata?.user_name ||
+    (email ? email.split('@')[0] : '') ||
+    `user_${String(authUser.id || '').slice(0, 6)}`
+  )
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]/g, '');
+
+  return {
+    id: authUser.id,
+    username: baseHandle || 'pelanggan',
+    fullName:
+      authUser.user_metadata?.full_name ||
+      authUser.user_metadata?.name ||
+      email ||
+      baseHandle ||
+      'Pelanggan Talaka',
+    email,
+    role: 'customer',
+    isOAuth: true,
+  };
+}
+
+export async function signInWithOAuthProvider(provider = 'google') {
+  if (!supabase) {
+    throw new Error(
+      'Supabase belum dikonfigurasi. Tambahkan VITE_SUPABASE_URL & VITE_SUPABASE_ANON_KEY.'
+    );
+  }
+  const redirectTo =
+    typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+  const { data, error } = await supabase.auth.signInWithOAuth({
+    provider,
+    options: { redirectTo },
+  });
+  if (error) {
+    throw new Error(`Login ${provider} gagal: ${error.message}`);
+  }
+  return data;
+}
+
+export async function signOutSupabaseAuth() {
+  if (!supabase) return;
+  await supabase.auth.signOut().catch(() => {});
+}
+
+export function subscribeToAuthChanges(onAuthUser) {
+  if (!supabase) return () => {};
+  supabase.auth
+    .getSession()
+    .then(({ data }) => {
+      if (data?.session?.user) {
+        onAuthUser?.(mapSupabaseOAuthUser(data.session.user));
+      }
+    })
+    .catch(() => {});
+
+  const { data: sub } = supabase.auth.onAuthStateChange((event, session) => {
+    if (event === 'SIGNED_IN' && session?.user) {
+      onAuthUser?.(mapSupabaseOAuthUser(session.user));
+    }
+  });
+  return () => {
+    sub?.subscription?.unsubscribe?.();
+  };
+}
+
+export function subscribeToCustomerNotifications(username, onUpdate) {
+  if (!supabase || !username) return () => {};
+  const channel = supabase
+    .channel(`talaka-user-live-${username}`)
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_username=eq.${username}`,
+      },
+      () => onUpdate?.()
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: '*',
+        schema: 'public',
+        table: 'orders',
+        filter: `customer_username=eq.${username}`,
+      },
+      () => onUpdate?.()
+    )
+    .subscribe();
+
+  return () => {
+    supabase.removeChannel(channel);
+  };
+}

@@ -16,6 +16,7 @@ import gsap from 'gsap';
 import {
   loginWithUsernamePassword,
   registerCustomerAccount,
+  signInWithOAuthProvider,
 } from '../services/supabase';
 import talaLoginGif from '../assets/t/tala-login.gif';
 import talaRegisterGif from '../assets/t/tala-register.gif';
@@ -230,6 +231,18 @@ export default function LoginPage({ onClose, onLoginSuccess }) {
     } catch (err) {
       setError(err.message || 'Gagal memproses autentikasi.');
     } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const handleGoogleOAuth = async () => {
+    if (isLoading) return;
+    setError('');
+    setIsLoading(true);
+    try {
+      await signInWithOAuthProvider('google');
+    } catch (err) {
+      setError(err.message || 'Gagal membuka login Google OAuth.');
       setIsLoading(false);
     }
   };
@@ -679,6 +692,29 @@ export default function LoginPage({ onClose, onLoginSuccess }) {
                 ) : (
                   'Masuk Sekarang'
                 )}
+              </button>
+
+              <div className="relative flex items-center py-1">
+                <div className="flex-grow border-t border-slate-200" />
+                <span className="mx-3 text-[11px] font-medium text-slate-400">
+                  atau
+                </span>
+                <div className="flex-grow border-t border-slate-200" />
+              </div>
+
+              <button
+                type="button"
+                onClick={handleGoogleOAuth}
+                disabled={isLoading}
+                className="w-full rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 font-bold py-3 text-xs sm:text-sm transition cursor-pointer flex items-center justify-center gap-2.5 shadow-2xs disabled:opacity-60"
+              >
+                <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                  <path
+                    fill="#EA4335"
+                    d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.8-5.4 3.8-3.3 0-6-2.7-6-6s2.7-6 6-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.8 3.4 14.6 2.5 12 2.5 6.8 2.5 2.5 6.8 2.5 12s4.3 9.5 9.5 9.5c5.5 0 9.1-3.8 9.1-9.2 0-.6-.1-1.1-.2-1.6H12z"
+                  />
+                </svg>
+                <span>Lanjutkan dengan Google (OAuth)</span>
               </button>
 
               {/* Quick Demo Credentials (Supabase RBAC) */}

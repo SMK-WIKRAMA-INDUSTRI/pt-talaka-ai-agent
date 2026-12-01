@@ -657,11 +657,11 @@ export default function ProductCatalogSection({
           </div>
         ) : (
           <div className="space-y-10">
-            {/* Row 1: Maksimal 10 produk pertama */}
+            {/* Row 1: Maksimal 6 produk pilihan */}
             <ProductRowCarousel
               title="Koleksi Pilihan &amp; Unggulan"
               subtitle="Geser ke samping untuk melihat produk lainnya"
-              items={filteredProducts.slice(0, 10)}
+              items={filteredProducts.slice(0, 6)}
               showExactStock={showExactStock}
               isAdminSimMode={canEditStock}
               onUpdateStock={onUpdateStock}
@@ -670,12 +670,12 @@ export default function ProductCatalogSection({
               onOpenOutfitBuilder={onOpenOutfitBuilder}
             />
 
-            {/* Row 2: Maksimal 10 produk berikutnya (jika ada lebih dari 10 produk) */}
-            {filteredProducts.length > 10 && (
+            {/* Row 2: Maksimal 4 produk rekomendasi tambahan */}
+            {filteredProducts.length > 6 && (
               <ProductRowCarousel
                 title="Rekomendasi Lainnya"
                 subtitle="Pilihan outfit tambahan untuk melengkapi gayamu"
-                items={filteredProducts.slice(10, 20)}
+                items={filteredProducts.slice(6, 10)}
                 showExactStock={showExactStock}
                 isAdminSimMode={canEditStock}
                 onUpdateStock={onUpdateStock}

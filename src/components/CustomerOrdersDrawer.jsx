@@ -3,6 +3,7 @@ import {
   Bell,
   CheckCircle2,
   Clock,
+  FileDown,
   MapPin,
   Package,
   RefreshCw,
@@ -10,6 +11,7 @@ import {
   Truck,
   X,
 } from 'lucide-react';
+import { exportOrderReceiptPdf } from '../services/pdfService';
 
 const STEP_META = {
   diproses: { label: 'Diproses', step: 1, badge: 'bg-amber-50 text-amber-800 border-amber-200' },
@@ -153,11 +155,22 @@ export default function CustomerOrdersDrawer({
                         <span className="text-xs font-mono font-black text-slate-950">
                           {order.orderCode}
                         </span>
-                        <span
-                          className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badge}`}
-                        >
-                          {meta.label}
-                        </span>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => exportOrderReceiptPdf(order)}
+                            className="inline-flex items-center gap-1 rounded-full border border-[#E6DDD4] bg-[#FAF7F4] px-2.5 py-0.5 text-[10px] font-bold text-[#7F5E4A] hover:border-[#9E7B66] transition cursor-pointer"
+                            title="Download Struk Resmi (PDF) untuk syarat retur 7 hari"
+                          >
+                            <FileDown className="w-3 h-3" />
+                            <span>Struk PDF</span>
+                          </button>
+                          <span
+                            className={`rounded-full border px-2.5 py-0.5 text-[10px] font-bold ${meta.badge}`}
+                          >
+                            {meta.label}
+                          </span>
+                        </div>
                       </div>
 
                       {/* Visual Progress Bar */}

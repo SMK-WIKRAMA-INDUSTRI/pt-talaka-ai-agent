@@ -59,6 +59,9 @@ import {
   markNotificationsReadInDb,
   resetProductsInDb,
   saveChatMessageToDb,
+  signOutSupabaseAuth,
+  subscribeToAuthChanges,
+  subscribeToCustomerNotifications,
   updateProductSizesInDb,
 } from './services/supabase';
 import {
@@ -77,7 +80,6 @@ import {
   Tag,
   AlertCircle,
   Camera,
-  Activity,
   FileText,
   FileDown,
   Mic,
@@ -203,9 +205,12 @@ function loadTelegramCheckoutMessages() {
 }
 
 export default function App() {
-  const [pathname, setPathname] = useState(() =>
-    typeof window !== 'undefined' ? window.location.pathname : '/'
-  );
+  const [telegramHandoff] = useState(() => loadTelegramCheckoutMessages());
+  const [pathname, setPathname] = useState(() => {
+    if (typeof window === 'undefined') return '/';
+    if (telegramHandoff.hasHandoff || telegramHandoff.shortCode) return '/chat';
+    return window.location.pathname;
+  });
 
   useEffect(() => {
     const handlePopState = () => {
@@ -235,12 +240,10 @@ export default function App() {
     loadGuestChatCount()
   );
   const [showLoginLimitModal, setShowLoginLimitModal] = useState(false);
-  const [isDbConnected, setIsDbConnected] = useState(false);
   const [sessionId, setSessionId] = useState(() => `sess-${Date.now()}`);
   const [activePageContext, setActivePageContext] = useState('beranda');
   const [maxPriceFilter, _setMaxPriceFilter] = useState(null);
 
-  const [telegramHandoff] = useState(() => loadTelegramCheckoutMessages());
   const [messages, setMessages] = useState(() => telegramHandoff.messages);
   const [input, setInput] = useState('');
   const [cursorPos, setCursorPos] = useState(0);
@@ -266,6 +269,7 @@ export default function App() {
   const [showOrdersDrawer, setShowOrdersDrawer] = useState(false);
   const [userOrders, setUserOrders] = useState([]);
   const [userNotifications, setUserNotifications] = useState([]);
+  const [liveNotifToast, setLiveNotifToast] = useState(null);
   const [isLoadingUserOrders, setIsLoadingUserOrders] = useState(false);
   const [showTryOnModal, setShowTryOnModal] = useState(false);
   const [tryOnBodyImage, setTryOnBodyImage] = useState(null);
@@ -292,6 +296,8 @@ export default function App() {
   const activeAudioUrlRef = useRef(null);
   const speechSessionRef = useRef(0);
   const messagesRef = useRef(messages);
+  const knownNotifIdsRef = useRef(new Set());
+  const notifBootstrappedRef = useRef(false);
   const hasApiKey = hasDeepSeekApiKey();
 
   useEffect(() => {
@@ -300,18 +306,8 @@ export default function App() {
 
   useEffect(() => {
     if (!telegramHandoff.hasHandoff && !telegramHandoff.shortCode) return;
-    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
-    window.history.replaceState({}, '', cleanUrl);
-
-    if (telegramHandoff.hasHandoff) {
-      const timer = setTimeout(() => {
-        chatWorkspaceRef.current?.scrollIntoView({
-          behavior: 'smooth',
-          block: 'start',
-        });
-      }, 300);
-      return () => clearTimeout(timer);
-    }
+    window.history.replaceState({}, '', '/chat');
+    if (telegramHandoff.hasHandoff || !telegramHandoff.shortCode) return;
 
     let active = true;
     fetchTelegramHandoffByCode(telegramHandoff.shortCode).then((payload) => {
@@ -319,12 +315,6 @@ export default function App() {
       const restored = buildMessagesFromHandoffPayload(payload);
       if (restored.length > 0) {
         setMessages(restored);
-        setTimeout(() => {
-          chatWorkspaceRef.current?.scrollIntoView({
-            behavior: 'smooth',
-            block: 'start',
-          });
-        }, 250);
       }
     });
     return () => {
@@ -344,26 +334,24 @@ export default function App() {
   const hasDeepgramKey = hasDeepgramApiKey();
 
   const scrollToChat = () => {
-    if (chatWorkspaceRef.current) {
-      chatWorkspaceRef.current.scrollIntoView({ behavior: 'smooth' });
-    }
+    navigateTo('/chat');
   };
 
   const handleSelectPromptFromLanding = (promptText) => {
-    scrollToChat();
+    navigateTo('/chat');
     setTimeout(() => {
       sendQuestion(promptText);
-    }, 450);
+    }, 60);
   };
 
   const handleAskProductFromCatalog = (product, color, size) => {
     const nextPageCtx = `${product.name} (${product.sku})`;
     setActivePageContext(nextPageCtx);
-    scrollToChat();
+    navigateTo('/chat');
     const prompt = `Kak, cek stok dan kasih saran ukuran/gaya untuk ${product.name} (${product.sku}) warna ${color} ukuran ${size} dong!`;
     setTimeout(() => {
       sendQuestion(prompt, nextPageCtx);
-    }, 450);
+    }, 60);
   };
 
   // Pastikan saat awal masuk web atau relog selalu di posisi atas (landing page), bukan langsung ke chatbot
@@ -394,9 +382,34 @@ export default function App() {
     }
   }, [currentUser]);
 
+  useEffect(() => {
+    return subscribeToAuthChanges((oauthUser) => {
+      if (oauthUser) setCurrentUser(oauthUser);
+    });
+  }, []);
+
   function handleLogout() {
+    signOutSupabaseAuth();
     setCurrentUser(null);
   }
+
+  const syncUserOrdersAndNotifs = useCallback((ordList, notifList) => {
+    setUserOrders(ordList);
+    setUserNotifications(notifList);
+
+    const nextIds = new Set(notifList.map((n) => n.id));
+    if (notifBootstrappedRef.current) {
+      const freshUnread = notifList.find(
+        (n) => !n.isRead && !knownNotifIdsRef.current.has(n.id)
+      );
+      if (freshUnread) {
+        setLiveNotifToast(freshUnread);
+      }
+    } else {
+      notifBootstrappedRef.current = true;
+    }
+    knownNotifIdsRef.current = nextIds;
+  }, []);
 
   const loadCustomerOrdersAndNotifs = useCallback(async () => {
     const activeUser = currentUser?.username || 'guest';
@@ -409,31 +422,41 @@ export default function App() {
         }),
         fetchNotificationsFromDb(activeUser),
       ]);
-      setUserOrders(ordList);
-      setUserNotifications(notifList);
+      syncUserOrdersAndNotifs(ordList, notifList);
     } finally {
       setIsLoadingUserOrders(false);
     }
-  }, [currentUser]);
+  }, [currentUser, syncUserOrdersAndNotifs]);
 
   useEffect(() => {
     let active = true;
     const activeUser = currentUser?.username || 'guest';
-    Promise.all([
-      fetchOrdersFromDb({
-        username: activeUser,
-        isAdmin: currentUser?.role === 'admin',
-      }),
-      fetchNotificationsFromDb(activeUser),
-    ]).then(([ordList, notifList]) => {
-      if (!active) return;
-      setUserOrders(ordList);
-      setUserNotifications(notifList);
-    });
+    notifBootstrappedRef.current = false;
+    knownNotifIdsRef.current = new Set();
+
+    const refreshNow = () => {
+      Promise.all([
+        fetchOrdersFromDb({
+          username: activeUser,
+          isAdmin: currentUser?.role === 'admin',
+        }),
+        fetchNotificationsFromDb(activeUser),
+      ]).then(([ordList, notifList]) => {
+        if (!active) return;
+        syncUserOrdersAndNotifs(ordList, notifList);
+      });
+    };
+
+    refreshNow();
+    const unsubRealtime = subscribeToCustomerNotifications(activeUser, refreshNow);
+    const pollTimer = setInterval(refreshNow, 15000);
+
     return () => {
       active = false;
+      unsubRealtime();
+      clearInterval(pollTimer);
     };
-  }, [currentUser]);
+  }, [currentUser, syncUserOrdersAndNotifs]);
 
   async function handleOpenOrdersDrawer() {
     setShowOrdersDrawer(true);
@@ -603,7 +626,6 @@ export default function App() {
         });
         const missingFromDb = master.filter((item) => !dbSkuSet.has(item.sku));
         setProducts([...synced, ...missingFromDb]);
-        setIsDbConnected(true);
       }
     });
     return () => {
@@ -1093,7 +1115,8 @@ export default function App() {
         : null,
     };
 
-    const nextHistory = [...messages, userMessage];
+    const nextHistory = [...messagesRef.current, userMessage];
+    messagesRef.current = nextHistory;
     setMessages(nextHistory);
     if (questionText === undefined) {
       setInput('');
@@ -1280,7 +1303,7 @@ export default function App() {
       activePageContext,
       showExactStock,
       maxBudget: maxPriceFilter,
-      limit: 6,
+      limit: 3,
     });
 
     const reply = onSentence
@@ -1410,33 +1433,34 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-white text-slate-900 flex flex-col font-sans selection:bg-slate-900 selection:text-white">
-      {/* 1. Landing Page Section */}
-      <LandingPage
-        onScrollToChat={scrollToChat}
-        onSelectSamplePrompt={handleSelectPromptFromLanding}
-        onOpenPresentation={() => navigateTo('/presentasi')}
-        onOpenAdmin={() => navigateTo('/admin')}
-        onOpenMyOrders={handleOpenOrdersDrawer}
-        unreadNotifCount={unreadNotifCount}
-        currentUser={currentUser}
-        onOpenLogin={() => navigateTo('/login')}
-        onLogout={handleLogout}
-        products={products}
-        showExactStock={showExactStock}
-        onUpdateStock={handleUpdateProductStock}
-        onResetProducts={handleResetProducts}
-        onAskProduct={handleAskProductFromCatalog}
-        sizeProfile={sizeProfile}
-        onOpenSizeProfile={() => setShowSizeProfileModal(true)}
-        onOpenOutfitBuilder={(product) => setOutfitBuilderProduct(product)}
-      />
-
-      {/* 2. Interactive CS Agent Workspace Section (High-Tech Studio) */}
-      <section
-        ref={chatWorkspaceRef}
-        id="live-cs-agent"
-        className="w-full bg-slate-50/60 border-t border-slate-200 py-8 sm:py-12 relative overflow-hidden"
-      >
+      {normalizedPath !== '/chat' ? (
+        /* 1. Landing Page Section */
+        <LandingPage
+          onScrollToChat={scrollToChat}
+          onSelectSamplePrompt={handleSelectPromptFromLanding}
+          onOpenPresentation={() => navigateTo('/presentasi')}
+          onOpenAdmin={() => navigateTo('/admin')}
+          onOpenMyOrders={handleOpenOrdersDrawer}
+          unreadNotifCount={unreadNotifCount}
+          currentUser={currentUser}
+          onOpenLogin={() => navigateTo('/login')}
+          onLogout={handleLogout}
+          products={products}
+          showExactStock={showExactStock}
+          onUpdateStock={handleUpdateProductStock}
+          onResetProducts={handleResetProducts}
+          onAskProduct={handleAskProductFromCatalog}
+          sizeProfile={sizeProfile}
+          onOpenSizeProfile={() => setShowSizeProfileModal(true)}
+          onOpenOutfitBuilder={(product) => setOutfitBuilderProduct(product)}
+        />
+      ) : (
+        /* 2. Dedicated Interactive CS Agent Workspace Page (/chat) */
+        <section
+          ref={chatWorkspaceRef}
+          id="live-cs-agent"
+          className="flex-1 w-full bg-slate-50/60 py-5 sm:py-8 relative overflow-hidden"
+        >
         {/* Subtle Tech Grid in Studio */}
         <div className="absolute inset-0 bg-tech-grid opacity-50 pointer-events-none -z-10" />
 
@@ -1454,18 +1478,9 @@ export default function App() {
                 </span>
               </div>
               <div>
-                <div className="flex items-center gap-2.5">
-                  <h2 className="text-base sm:text-lg font-bold text-slate-950 tracking-tight">
-                    {displayBotName} · Fashion AI Concierge
-                  </h2>
-                  <span className="hidden sm:inline-flex items-center gap-1 rounded-full bg-slate-100 border border-slate-200 px-2.5 py-0.5 text-[10px] font-mono font-bold text-slate-700">
-                    <Activity className="w-3 h-3 text-emerald-500" />
-                    {isDbConnected ? 'SUPABASE_LIVE' : 'LOCAL_MODE'}
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 font-normal">
-                  Studio konsultasi ukuran TB/BB, kurasi gaya objektif, &amp; Virtual Try-On
-                </p>
+                <h2 className="text-base sm:text-lg font-bold text-slate-950 tracking-tight">
+                  {displayBotName} · Fashion AI Concierge
+                </h2>
               </div>
             </div>
 
@@ -1526,15 +1541,15 @@ export default function App() {
                 <span>Admin WA</span>
               </button>
 
-              {/* Scroll to Top Button */}
+              {/* Back to Landing Page Button */}
               <button
                 type="button"
-                onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+                onClick={() => navigateTo('/')}
                 className="rounded-2xl border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-800 hover:bg-slate-50 transition cursor-pointer flex items-center gap-1 shadow-2xs"
-                title="Kembali ke atas"
+                title="Kembali ke Toko"
               >
-                <span>↑</span>
-                <span className="hidden sm:inline">Landing Page</span>
+                <span>←</span>
+                <span className="hidden sm:inline">Kembali ke Toko</span>
               </button>
             </div>
           </div>
@@ -2690,6 +2705,7 @@ export default function App() {
           </section>
         </main>
       </section>
+      )}
 
       {/* Modal Virtual Try-On (High-Tech Fitting Room) */}
       {showTryOnModal && (
@@ -2869,6 +2885,44 @@ export default function App() {
         onCheckoutBundle={handleCheckoutOutfitBundle}
         onAskBundleInChat={handleAskOutfitBundleInChat}
       />
+
+      {/* Toast Notifikasi Real-Time untuk Pelanggan */}
+      {liveNotifToast && (
+        <div className="fixed bottom-4 right-4 z-50 max-w-sm rounded-2xl bg-slate-900 text-white p-3.5 shadow-2xl border border-white/15 flex items-start gap-3">
+          <div className="w-8 h-8 rounded-xl bg-[#9E7B66] text-white flex items-center justify-center shrink-0 mt-0.5">
+            <Package className="w-4 h-4" />
+          </div>
+          <div className="flex-1 min-w-0">
+            <div className="text-[10px] font-mono font-bold text-[#D6B7A5]">
+              UPDATE PESANAN REAL-TIME
+            </div>
+            <div className="text-xs font-bold truncate mt-0.5">
+              {liveNotifToast.title || 'Update Status Paket'}
+            </div>
+            <p className="text-[11px] text-slate-300 line-clamp-2 mt-0.5">
+              {liveNotifToast.message}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setLiveNotifToast(null);
+                handleOpenOrdersDrawer();
+              }}
+              className="mt-2 rounded-lg bg-white text-slate-950 px-2.5 py-1 text-[10px] font-bold hover:bg-slate-100 cursor-pointer"
+            >
+              Lihat Detail →
+            </button>
+          </div>
+          <button
+            type="button"
+            onClick={() => setLiveNotifToast(null)}
+            aria-label="Tutup notifikasi"
+            className="text-slate-400 hover:text-white text-sm font-bold px-1 cursor-pointer"
+          >
+            ×
+          </button>
+        </div>
+      )}
     </div>
   );
 }
