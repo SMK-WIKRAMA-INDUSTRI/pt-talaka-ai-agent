@@ -35,7 +35,6 @@ import {
   saveAiReportToDb,
 } from '../services/supabase';
 import {
-  AnalyticsFlowDiagram,
   AnimatedPromoDeck,
   ForecastDonutChart,
   StrategyFanDeck,
@@ -502,13 +501,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
                   </button>
                 </div>
 
-                {/* Flow Diagram + Concise Summary */}
-                <AnalyticsFlowDiagram
-                  chatCount={activeReport.chatSampleCount ?? orders?.length ?? 0}
-                  trendCount={socialTrends.length}
-                  promoCount={activeReport.promoRecommendations?.length || 0}
-                  highlightLabel={activeReport.targetAudience?.primarySegment || 'Siap Eksekusi'}
-                />
+                {/* Concise Summary */}
                 {activeReport.summary && (
                   <p className="text-xs sm:text-sm text-[#4A413B] leading-relaxed px-1">
                     {activeReport.summary}
