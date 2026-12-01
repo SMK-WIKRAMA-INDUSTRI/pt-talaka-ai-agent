@@ -30,6 +30,9 @@ export function getServerConfig() {
     telegramAdminChatId: (process.env.TELEGRAM_ADMIN_CHAT_ID || '').trim(),
     fonnteToken: (process.env.FONNTE_TOKEN || '').trim(),
     whatsappAdminPhone: (process.env.WHATSAPP_ADMIN_PHONE || '').trim(),
+    midtransServerKey: (process.env.MIDTRANS_SERVER_KEY || '').trim(),
+    midtransIsProduction:
+      (process.env.MIDTRANS_IS_PRODUCTION || '').trim().toLowerCase() === 'true',
   };
 }
 

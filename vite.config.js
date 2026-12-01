@@ -36,6 +36,7 @@ function createLocalBackendApiPlugin(envVars) {
     '/api/sync-trends': path.resolve(__dirname, './api/sync-trends.js'),
     '/api/notify-order': path.resolve(__dirname, './api/notify-order.js'),
     '/api/cron-analysis': path.resolve(__dirname, './api/cron-analysis.js'),
+    '/api/midtrans-token': path.resolve(__dirname, './api/midtrans-token.js'),
   };
 
   return {

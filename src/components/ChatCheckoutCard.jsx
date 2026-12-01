@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import {
   CheckCircle2,
+  CreditCard,
   MapPin,
   Package,
   Phone,
@@ -9,6 +10,10 @@ import {
   Truck,
   User,
 } from 'lucide-react';
+import {
+  hasMidtransClientKey,
+  openMidtransPayment,
+} from '../services/midtrans';
 
 function formatRupiah(num) {
   return `Rp${Number(num || 0).toLocaleString('id-ID')}`;
@@ -103,11 +108,14 @@ export default function ChatCheckoutCard({
     draft?.shippingAddress || ''
   );
   const [paymentMethod, setPaymentMethod] = useState(
-    ['COD', 'Transfer Bank', 'QRIS'].includes(draft?.paymentMethod)
+    ['COD', 'Transfer Bank', 'QRIS', 'Midtrans'].includes(draft?.paymentMethod)
       ? draft.paymentMethod
       : 'COD'
   );
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isPayingMidtrans, setIsPayingMidtrans] = useState(false);
+  const [paymentStatus, setPaymentStatus] = useState('');
+  const [paymentError, setPaymentError] = useState('');
   const [formError, setFormError] = useState('');
   const [createdOrder, setCreatedOrder] = useState(null);
 
@@ -216,10 +224,24 @@ export default function ChatCheckoutCard({
         shippingAddress: shippingAddress.trim(),
         paymentMethod,
       });
-      setCreatedOrder({
+      const finalOrder = {
         ...result,
         items: result?.items?.length ? result.items : orderItems,
-      });
+      };
+      setCreatedOrder(finalOrder);
+
+      if (paymentMethod === 'Midtrans' && hasMidtransClientKey()) {
+        setIsPayingMidtrans(true);
+        setPaymentError('');
+        try {
+          const payRes = await openMidtransPayment(finalOrder);
+          setPaymentStatus(payRes.status);
+        } catch (payErr) {
+          setPaymentError(payErr.message || 'Pembayaran Midtrans gagal.');
+        } finally {
+          setIsPayingMidtrans(false);
+        }
+      }
     } catch (err) {
       setFormError(err.message || 'Gagal membuat pesanan.');
     } finally {
@@ -286,21 +308,63 @@ export default function ChatCheckoutCard({
           </div>
         </div>
 
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] text-emerald-800 flex items-center gap-1">
             <Truck className="w-3.5 h-3.5" />
             Status awal: <strong>Diproses · Gudang Talaka Bogor</strong>
           </span>
-          {onOpenMyOrders && (
-            <button
-              type="button"
-              onClick={onOpenMyOrders}
-              className="rounded-xl bg-slate-900 text-white px-3.5 py-1.5 text-[11px] font-bold hover:bg-black transition cursor-pointer shrink-0"
-            >
-              Lacak Pesanan →
-            </button>
-          )}
+          <div className="flex items-center gap-2 shrink-0">
+            {createdOrder.paymentMethod === 'Midtrans' &&
+              (paymentStatus === 'paid' ? (
+                <span className="rounded-xl bg-emerald-600 text-white px-3 py-1.5 text-[11px] font-bold">
+                  LUNAS · MIDTRANS
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  disabled={isPayingMidtrans}
+                  onClick={async () => {
+                    setIsPayingMidtrans(true);
+                    setPaymentError('');
+                    try {
+                      const payRes = await openMidtransPayment(createdOrder);
+                      setPaymentStatus(payRes.status);
+                    } catch (payErr) {
+                      setPaymentError(
+                        payErr.message || 'Gagal membuka Midtrans.'
+                      );
+                    } finally {
+                      setIsPayingMidtrans(false);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#9E7B66] text-white px-3.5 py-1.5 text-[11px] font-bold hover:bg-[#7F5E4A] disabled:opacity-50 transition cursor-pointer"
+                >
+                  <CreditCard className="w-3.5 h-3.5" />
+                  <span>
+                    {isPayingMidtrans
+                      ? 'Membuka...'
+                      : paymentStatus === 'pending'
+                        ? 'Lanjut Bayar'
+                        : 'Bayar Midtrans'}
+                  </span>
+                </button>
+              ))}
+            {onOpenMyOrders && (
+              <button
+                type="button"
+                onClick={onOpenMyOrders}
+                className="rounded-xl bg-slate-900 text-white px-3.5 py-1.5 text-[11px] font-bold hover:bg-black transition cursor-pointer"
+              >
+                Lacak Pesanan →
+              </button>
+            )}
+          </div>
         </div>
+        {paymentError && (
+          <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] font-semibold text-rose-700">
+            {paymentError}
+          </div>
+        )}
       </div>
     );
   }
@@ -523,7 +587,7 @@ export default function ChatCheckoutCard({
 
       {/* Payment Method */}
       <div className="flex flex-wrap items-center gap-1.5">
-        {['COD', 'Transfer Bank', 'QRIS'].map((method) => (
+        {['COD', 'Transfer Bank', 'QRIS', 'Midtrans'].map((method) => (
           <button
             key={method}
             type="button"
@@ -534,7 +598,7 @@ export default function ChatCheckoutCard({
                 : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
             }`}
           >
-            {method}
+            {method === 'Midtrans' ? 'Midtrans (QRIS / VA)' : method}
           </button>
         ))}
       </div>
