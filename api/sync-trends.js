@@ -28,6 +28,7 @@ function compactRawItems(platform, items = []) {
       item.caption ||
       item.desc ||
       item.full_text ||
+      item.name ||
       item.title ||
       '';
     const likes =
@@ -35,14 +36,17 @@ function compactRawItems(platform, items = []) {
       item.likesCount ||
       item.favorite_count ||
       item.likeCount ||
+      item.sold ||
+      item.historical_sold ||
       0;
     const views = item.playCount || item.videoViewCount || item.viewsCount || 0;
     const comments =
       item.commentCount || item.commentsCount || item.reply_count || 0;
-    const url = item.webVideoUrl || item.url || item.shortCode || '';
+    const url = item.webVideoUrl || item.url || item.shortCode || item.link || '';
+    const priceInfo = item.price ? ` (Rp${Number(item.price).toLocaleString('id-ID')})` : '';
     return {
       platform,
-      caption: String(caption).slice(0, 200),
+      caption: `${String(caption).slice(0, 180)}${priceInfo}`,
       likes: Number(likes) || 0,
       views: Number(views) || 0,
       comments: Number(comments) || 0,
@@ -136,25 +140,30 @@ export default async function handler(req, res) {
 
     if (platforms.includes('instagram')) {
       try {
-        const igUsername = String(body.instagramUsername || '').trim();
-        const igItems = igUsername
+        const igInputRaw = String(body.instagramUsername || '').trim();
+        const igItems = igInputRaw
           ? await runApifyActorSync(
-              'apify/instagram-reel-scraper',
+              'apify/instagram-scraper',
               {
-                username: [igUsername],
+                resultsType: 'posts',
+                directUrls: [
+                  igInputRaw.startsWith('http')
+                    ? igInputRaw
+                    : `https://www.instagram.com/${igInputRaw.replace(/^@/, '')}/`,
+                ],
                 resultsLimit: limitPerPlatform,
+                searchType: 'hashtag',
+                searchLimit: 10,
+                addParentData: false,
               },
               apifyToken
             )
           : await runApifyActorSync(
-              'apify/instagram-scraper',
+              'apify/instagram-hashtag-scraper',
               {
-                search: hashtags[0] || 'ootdindonesia',
-                searchType: 'hashtag',
-                searchLimit: 1,
+                hashtags,
                 resultsType: 'posts',
                 resultsLimit: limitPerPlatform,
-                addParentData: false,
               },
               apifyToken
             );
@@ -172,7 +181,8 @@ export default async function handler(req, res) {
           {
             searchTerms: hashtags.map((h) => `#${h.replace(/^#/, '')}`),
             maxItems: limitPerPlatform,
-            sort: 'Top',
+            sort: 'Latest',
+            tweetLanguage: 'id',
           },
           apifyToken
         );
@@ -185,17 +195,39 @@ export default async function handler(req, res) {
     if (platforms.includes('threads')) {
       try {
         const thActor = String(
-          body.threadsActorId || 'apify/threads-scraper'
+          body.threadsActorId || 'canadesk/threads'
         ).trim();
         const thItems = await runApifyActorSync(
           thActor,
           {
-            searchQueries: hashtags,
-            maxItems: limitPerPlatform,
+            keyword: hashtags,
+            proxy: { useApifyProxy: true },
           },
           apifyToken
         );
         collected.push(...compactRawItems('threads', thItems));
+      } catch (err) {
+        errors.push(err.message);
+      }
+    }
+
+    if (platforms.includes('shopee')) {
+      try {
+        const keyword = hashtags[0] || 'fashion wanita';
+        const spItems = await runApifyActorSync(
+          'xtracto/shopee-search',
+          {
+            country: 'id',
+            mode: 'keyword',
+            keyword,
+            sort: 'relevancy',
+            maxProducts: limitPerPlatform,
+            fetchDetail: false,
+            delay: 1,
+          },
+          apifyToken
+        );
+        collected.push(...compactRawItems('shopee', spItems));
       } catch (err) {
         errors.push(err.message);
       }
@@ -216,7 +248,7 @@ export default async function handler(req, res) {
       'Kamu adalah AI Social Trend Analyst untuk brand fashion Indonesia Talaka.ai.',
       'Rangkum dataset mentah hasil scraping Apify di bawah ini menjadi 4-6 temuan tren fashion bersih.',
       'WAJIB balas HANYA JSON array valid (tanpa markdown codefence):',
-      '[{"platform":"tiktok|instagram|threads|x","topic":"string singkat","hashtag":"#tag1 #tag2","sentiment":"positif|netral|kritis","engagementScore":60-99,"sampleCaption":"cuplikan singkat","insight":"insight bisnis & peluang produk untuk Talaka"}]',
+      '[{"platform":"tiktok|instagram|threads|x|shopee","topic":"string singkat","hashtag":"#tag1 #tag2","sentiment":"positif|netral|kritis","engagementScore":60-99,"sampleCaption":"cuplikan singkat","insight":"insight bisnis & peluang produk untuk Talaka"}]',
     ].join('\n');
 
     const rawAi = await askKakTalaServer({

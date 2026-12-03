@@ -120,6 +120,7 @@ const PLATFORM_BADGES = {
   instagram: 'bg-pink-600 text-white',
   threads: 'bg-neutral-800 text-white',
   x: 'bg-sky-600 text-white',
+  shopee: 'bg-orange-600 text-white',
 };
 
 function formatDateTime(iso) {
@@ -1223,6 +1224,7 @@ export default function AdminAnalyticsTab({ products, orders }) {
                     { id: 'instagram', label: 'Instagram' },
                     { id: 'threads', label: 'Threads' },
                     { id: 'x', label: 'X (Twitter)' },
+                    { id: 'shopee', label: 'Shopee (Produk)' },
                   ].map((plat) => {
                     const active = apifyCfg.platforms.includes(plat.id);
                     return (

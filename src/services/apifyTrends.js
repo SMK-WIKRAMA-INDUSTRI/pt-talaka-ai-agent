@@ -17,9 +17,21 @@ export const APIFY_ACTOR_CATALOG = [
   },
   {
     platform: 'instagram',
-    label: 'Instagram Hashtag / Reels',
+    label: 'Instagram Profile / Post',
     actorId: 'apify/instagram-scraper',
-    desc: 'Tarik post hashtag atau Reels kompetitor (apify/instagram-reel-scraper).',
+    desc: 'Tarik post dari akun Instagram target (directUrls).',
+  },
+  {
+    platform: 'instagram-hashtag',
+    label: 'Instagram Hashtag',
+    actorId: 'apify/instagram-hashtag-scraper',
+    desc: 'Tarik post terbaru berdasarkan hashtag fashion target.',
+  },
+  {
+    platform: 'threads',
+    label: 'Threads Diskusi Brand',
+    actorId: 'canadesk/threads',
+    desc: 'Pantau opini konsumen soal sizing & brand lokal di Threads.',
   },
   {
     platform: 'x',
@@ -28,10 +40,10 @@ export const APIFY_ACTOR_CATALOG = [
     desc: 'Pantau percakapan & rekomendasi outfit ramai di X.',
   },
   {
-    platform: 'threads',
-    label: 'Threads Diskusi Brand',
-    actorId: 'apify/threads-scraper',
-    desc: 'Pantau opini konsumen soal sizing & brand lokal di Threads.',
+    platform: 'shopee',
+    label: 'Shopee Product Search',
+    actorId: 'xtracto/shopee-search',
+    desc: 'Riset produk terlaris, harga pasar, & keyword fashion di Shopee ID.',
   },
 ];
 
