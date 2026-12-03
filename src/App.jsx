@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AdminDashboardPage from './components/AdminDashboardPage';
 import ChatCheckoutCard from './components/ChatCheckoutCard';
 import CustomerOrdersDrawer from './components/CustomerOrdersDrawer';
+import DocsPage from './components/DocsPage';
 import FormattedMessage from './components/FormattedMessage';
 import LandingPage from './components/LandingPage';
 import LoginPage from './components/LoginPage';
@@ -1411,6 +1412,19 @@ export default function App() {
   if (normalizedPath === '/presentasi') {
     return <PresentationPage onGoHome={() => navigateTo('/')} />;
   }
+  if (normalizedPath === '/docs' || normalizedPath.startsWith('/docs/')) {
+    return (
+      <DocsPage
+        pathname={normalizedPath}
+        onNavigate={navigateTo}
+        onGoHome={() => navigateTo('/')}
+        onOpenChat={() => navigateTo('/chat')}
+        onOpenPresentation={() => navigateTo('/presentasi')}
+        onOpenAdmin={() => navigateTo('/admin')}
+        currentUser={currentUser}
+      />
+    );
+  }
   if (normalizedPath === '/promo') {
     return (
       <PromoVideoPage
@@ -1439,6 +1453,7 @@ export default function App() {
           onScrollToChat={scrollToChat}
           onSelectSamplePrompt={handleSelectPromptFromLanding}
           onOpenPresentation={() => navigateTo('/presentasi')}
+          onOpenDocs={() => navigateTo('/docs')}
           onOpenAdmin={() => navigateTo('/admin')}
           onOpenMyOrders={handleOpenOrdersDrawer}
           unreadNotifCount={unreadNotifCount}

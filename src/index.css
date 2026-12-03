@@ -151,3 +151,89 @@
     @apply bg-gradient-to-r from-slate-950 via-slate-800 to-[#9E7B66] bg-clip-text text-transparent;
   }
 }
+
+/* ============================================================
+   TALAKA DOCS — Blume-inspired Minimalist Documentation Theme
+   ============================================================ */
+dialog.docs-modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.docs-modal::backdrop {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: rgba(0, 0, 0, 0.6);
+  backdrop-filter: blur(4px);
+}
+
+.talaka-docs-root {
+  --docs-bg: oklch(100% 0 0);
+  --docs-muted: oklch(96.5% 0 0);
+  --docs-code-bg: oklch(98.5% 0 0);
+  --docs-border: oklch(88% 0.006 260 / 0.72);
+  --docs-fg: oklch(14.5% 0 0);
+  --docs-muted-fg: oklch(50% 0 0);
+  --docs-accent: #9E7B66;
+  --docs-accent-fg: oklch(100% 0 0);
+  --docs-header-bg: rgba(255, 255, 255, 0.9);
+  --docs-scrollbar-track: transparent;
+  --docs-scrollbar-thumb: oklch(82% 0 0);
+  --docs-radius: 0.5rem;
+  font-family: 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  color-scheme: light;
+  background-color: var(--docs-bg);
+  color: var(--docs-fg);
+}
+
+.talaka-docs-root[data-docs-theme="dark"] {
+  --docs-bg: oklch(8.5% 0 0);
+  --docs-muted: oklch(16% 0 0);
+  --docs-code-bg: oklch(12% 0 0);
+  --docs-border: oklch(24% 0 0 / 0.8);
+  --docs-fg: oklch(96% 0 0);
+  --docs-muted-fg: oklch(68% 0 0);
+  --docs-accent: #C4A997;
+  --docs-accent-fg: oklch(8.5% 0 0);
+  --docs-header-bg: rgba(3, 3, 3, 0.9);
+  --docs-scrollbar-track: transparent;
+  --docs-scrollbar-thumb: oklch(28% 0 0);
+  color-scheme: dark;
+}
+
+.talaka-docs-root code,
+.talaka-docs-root pre,
+.talaka-docs-root kbd,
+.talaka-docs-root .docs-mono {
+  font-family: 'IBM Plex Mono', ui-monospace, 'SF Mono', 'Cascadia Code', monospace;
+}
+
+.talaka-docs-root .docs-toc-nav {
+  scroll-target-group: auto;
+}
+
+.talaka-docs-root .docs-toc-link:is([aria-current="true"], .target-current) {
+  color: var(--docs-fg);
+  font-weight: 500;
+}
+
+.talaka-docs-root .docs-scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--docs-scrollbar-thumb) var(--docs-scrollbar-track);
+}
+
+@supports not (scrollbar-color: auto) {
+  .talaka-docs-root .docs-scroll-thin {
+    scrollbar-width: auto;
+  }
+  .talaka-docs-root .docs-scroll-thin::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+  }
+  .talaka-docs-root .docs-scroll-thin::-webkit-scrollbar-thumb {
+    background: var(--docs-scrollbar-thumb);
+    border-radius: 9999px;
+  }
+  .talaka-docs-root .docs-scroll-thin::-webkit-scrollbar-track {
+    background: var(--docs-scrollbar-track);
+  }
+}

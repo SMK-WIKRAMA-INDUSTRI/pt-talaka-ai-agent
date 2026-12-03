@@ -8,6 +8,7 @@ import {
   ChevronDown,
   LayoutDashboard,
   Presentation,
+  BookOpen,
   LogOut,
   LogIn,
   User,
@@ -25,6 +26,7 @@ export default function LandingPage({
   onScrollToChat,
   onSelectSamplePrompt,
   onOpenPresentation,
+  onOpenDocs,
   onOpenAdmin,
   onOpenMyOrders,
   unreadNotifCount = 0,
@@ -171,6 +173,15 @@ export default function LandingPage({
             <a href="#manfaat-toko" className="whitespace-nowrap hover:text-slate-950 transition-colors">
               Keunggulan
             </a>
+            {onOpenDocs && (
+              <button
+                type="button"
+                onClick={onOpenDocs}
+                className="whitespace-nowrap hover:text-slate-950 transition-colors cursor-pointer"
+              >
+                Docs
+              </button>
+            )}
           </div>
 
           {/* CTA Actions (Ringkas: 1 Dropdown Akun/Menu + 1 CTA Chatbot) */}
@@ -256,6 +267,20 @@ export default function LandingPage({
                     >
                       <Presentation className="h-3.5 w-3.5 text-slate-500" />
                       <span>Presentasi</span>
+                    </button>
+                  )}
+
+                  {onOpenDocs && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountMenuOpen(false);
+                        onOpenDocs();
+                      }}
+                      className="w-full flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-950 transition cursor-pointer"
+                    >
+                      <BookOpen className="h-3.5 w-3.5 text-[#9E7B66]" />
+                      <span>Dokumentasi</span>
                     </button>
                   )}
 
@@ -376,6 +401,20 @@ export default function LandingPage({
                   className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
                 >
                   <span>Presentasi</span>
+                </button>
+              )}
+
+              {onOpenDocs && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    onOpenDocs();
+                  }}
+                  className="flex-1 min-w-[120px] inline-flex items-center justify-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-800 cursor-pointer"
+                >
+                  <BookOpen className="h-3.5 w-3.5 text-[#9E7B66]" />
+                  <span>Docs</span>
                 </button>
               )}
 
