@@ -8,6 +8,7 @@ import {
   MessageCircle,
   Minus,
   Package,
+  PackagePlus,
   Plus,
   RefreshCw,
   Ruler,
@@ -15,6 +16,8 @@ import {
   Sliders,
   Sparkles,
 } from 'lucide-react';
+import AddProductModal from './AddProductModal';
+import { formatAddProductFeedback } from '../lib/manualProduct';
 import {
   COLOR_SWATCHES,
   formatStockStatus,
@@ -33,8 +36,8 @@ function ProductCard({
   sizeProfile,
   onOpenOutfitBuilder,
 }) {
-  const [selectedColor, setSelectedColor] = useState(product.colors[0]);
-  const colorSizeMap = product.sizes[selectedColor] || {};
+  const [selectedColor, setSelectedColor] = useState(product.colors?.[0] || '');
+  const colorSizeMap = product.sizes?.[selectedColor] || {};
   const sizeKeys = Object.keys(colorSizeMap);
 
   const [selectedSize, setSelectedSize] = useState(sizeKeys[0] || '');
@@ -464,6 +467,7 @@ export default function ProductCatalogSection({
   onOpenLogin,
   onUpdateStock,
   onResetProducts,
+  onAddProduct,
   onAskProduct,
   sizeProfile = null,
   onOpenSizeProfile,
@@ -471,11 +475,15 @@ export default function ProductCatalogSection({
 }) {
   const [selectedCategory, setSelectedCategory] = useState('Semua');
   const [isAdminSimMode, setIsAdminSimMode] = useState(false);
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
+  const [catalogNotice, setCatalogNotice] = useState('');
   const canEditStock = isAdmin && isAdminSimMode;
 
   const categories = useMemo(() => {
-    const present = new Set(products.map((p) => p.category));
-    return CATEGORY_ORDER.filter((c) => c === 'Semua' || present.has(c));
+    const present = new Set(products.map((p) => p.category).filter(Boolean));
+    const ordered = CATEGORY_ORDER.filter((c) => c === 'Semua' || present.has(c));
+    const extras = [...present].filter((c) => !CATEGORY_ORDER.includes(c));
+    return [...ordered, ...extras];
   }, [products]);
 
   const filteredProducts = useMemo(() => {
@@ -550,15 +558,30 @@ export default function ProductCatalogSection({
                 </button>
 
                 {canEditStock && (
-                  <button
-                    type="button"
-                    onClick={onResetProducts}
-                    className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
-                    title="Kembalikan stok awal"
-                  >
-                    <RefreshCw className="w-3.5 h-3.5" />
-                    <span>Reset</span>
-                  </button>
+                  <>
+                    {onAddProduct && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCatalogNotice('');
+                          setShowAddProductModal(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 rounded-2xl border border-[#7F5E4A] bg-[#7F5E4A] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#6B4E3D] focus-visible:ring-2 focus-visible:ring-[#7F5E4A]/40 focus-visible:outline-none transition cursor-pointer"
+                      >
+                        <PackagePlus className="w-3.5 h-3.5" />
+                        <span>Tambah Produk</span>
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={onResetProducts}
+                      className="inline-flex items-center gap-1.5 rounded-2xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50 cursor-pointer"
+                      title="Kembalikan stok awal"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Reset</span>
+                    </button>
+                  </>
                 )}
               </>
             ) : (
@@ -575,6 +598,19 @@ export default function ProductCatalogSection({
             )}
           </div>
         </div>
+
+        {catalogNotice && (
+          <div className="rounded-2xl border border-emerald-200 bg-emerald-50 px-4 py-2.5 flex items-center justify-between gap-2 text-xs font-semibold text-emerald-900">
+            <span>{catalogNotice}</span>
+            <button
+              type="button"
+              onClick={() => setCatalogNotice('')}
+              className="text-emerald-700 hover:text-emerald-950 font-bold cursor-pointer"
+            >
+              ×
+            </button>
+          </div>
+        )}
 
         {/* Notice when Admin Sim Mode Active */}
         {canEditStock && (
@@ -687,6 +723,22 @@ export default function ProductCatalogSection({
           </div>
         )}
       </div>
+
+      {showAddProductModal && onAddProduct && (
+        <AddProductModal
+          isOpen={showAddProductModal}
+          onClose={() => setShowAddProductModal(false)}
+          products={products}
+          onSubmitProduct={async (newProduct) => {
+            const res = await onAddProduct(newProduct);
+            if (res?.ok !== false) {
+              setSelectedCategory('Semua');
+              setCatalogNotice(formatAddProductFeedback(newProduct, res));
+            }
+            return res;
+          }}
+        />
+      )}
     </section>
   );
 }

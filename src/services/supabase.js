@@ -73,6 +73,51 @@ export async function resetProductsInDb(defaultProducts) {
   );
 }
 
+/**
+ * Menyimpan produk manual baru ke tabel `public.products`.
+ * Mengembalikan status sinkronisasi agar UI tetap menyimpan lokal jika RLS/jaringan gagal.
+ */
+export async function createProductInDb(product) {
+  if (!supabase) {
+    return { syncedToDb: false, reason: 'not-configured' };
+  }
+
+  // Sort order negatif berbasis epoch detik relatif agar produk baru muncul paling atas saat fetch order ascending
+  const sortOrder = -Math.max(1, Math.floor((Date.now() - 1700000000000) / 1000));
+
+  const payload = {
+    sku: product.sku,
+    name: product.name,
+    category: product.category,
+    badge: product.badge || '',
+    image: product.image || '',
+    price: Number(product.price) || 0,
+    price_formatted: product.priceFormatted,
+    material: product.material || 'Bahan pilihan Talaka',
+    fit: product.fit || 'Regular Fit',
+    colors: Array.isArray(product.colors) ? product.colors : [],
+    sizes: product.sizes && typeof product.sizes === 'object' ? product.sizes : {},
+    measurements: product.measurements || '',
+    care: product.care || '',
+    style: product.style || '',
+    occasions: product.occasions || '',
+    pair_with: product.pairWith || '',
+    proportion_tip: product.proportionTip || '',
+    honest_note: product.honestNote || '',
+    sort_order: sortOrder,
+    updated_at: new Date().toISOString(),
+  };
+
+  const { error } = await supabase.from('products').insert(payload);
+
+  if (error) {
+    console.warn(`Supabase createProductInDb failed for ${product.sku}:`, error.message);
+    return { syncedToDb: false, error: error.message, code: error.code || '' };
+  }
+
+  return { syncedToDb: true };
+}
+
 export async function saveChatMessageToDb({
   sessionId,
   username = 'guest',

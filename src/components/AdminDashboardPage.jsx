@@ -13,6 +13,7 @@ import {
   MapPin,
   MessageCircle,
   Package,
+  PackagePlus,
   Phone,
   Pin,
   RefreshCw,
@@ -28,6 +29,8 @@ import { gsap } from 'gsap';
 import talakaLogo from '../assets/talaka-logo.svg';
 import AdminAnalyticsTab from './AdminAnalyticsTab';
 import AdminBotsTab from './AdminBotsTab';
+import AddProductModal from './AddProductModal';
+import { formatAddProductFeedback } from '../lib/manualProduct';
 import { dispatchOmnichannelMessage } from '../services/omnichannel';
 import {
   createNotificationInDb,
@@ -196,6 +199,7 @@ export default function AdminDashboardPage({
   products,
   onUpdateStock,
   onResetProducts,
+  onAddProduct,
   onGoHome,
   onOpenLogin,
   onOrdersChanged,
@@ -219,6 +223,7 @@ export default function AdminDashboardPage({
   const [stockSearch, setStockSearch] = useState('');
   const [stockSort, setStockSort] = useState('default');
   const [stockPage, setStockPage] = useState(1);
+  const [showAddProductModal, setShowAddProductModal] = useState(false);
   const STOCK_PAGE_SIZE = 10;
   const gaugeRef = useRef(null);
 
@@ -421,6 +426,18 @@ export default function AdminDashboardPage({
       await loadOrders();
       onOrdersChanged?.();
     } finally { setIsUpdatingOrder(false); }
+  }
+
+  async function handleCreateManualProduct(newProduct) {
+    if (!onAddProduct) return { ok: false, error: 'Handler tambah produk belum tersedia.' };
+    const res = await onAddProduct(newProduct);
+    if (res?.ok !== false) {
+      setStockSearch('');
+      setStockSort('default');
+      setStockPage(1);
+      setActionToast(formatAddProductFeedback(newProduct, res));
+    }
+    return res;
   }
 
   /* ─── Gate: not admin ─── */
@@ -1092,9 +1109,24 @@ export default function AdminDashboardPage({
                 <h2 className="text-xl font-black text-[#181615]">Manajemen Stok Produk Live</h2>
                 <p className="text-xs text-slate-500 mt-0.5">Perubahan stok langsung tersinkron ke etalase web dan pengetahuan Kak Tala AI.</p>
               </div>
-              <button type="button" onClick={onResetProducts} className="rounded-2xl border border-[#E6DDD4] bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#9E7B66] flex items-center gap-1.5 cursor-pointer">
-                <RotateCcw className="w-3.5 h-3.5" /><span>Reset Stok Default</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                {onAddProduct && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setActionToast('');
+                      setShowAddProductModal(true);
+                    }}
+                    className="rounded-2xl bg-[#7F5E4A] px-4 py-2 text-xs font-bold text-white hover:bg-[#6B4E3D] focus-visible:ring-2 focus-visible:ring-[#7F5E4A]/40 focus-visible:outline-none transition flex items-center gap-1.5 shadow-2xs cursor-pointer"
+                  >
+                    <PackagePlus className="w-3.5 h-3.5" />
+                    <span>Tambah Produk</span>
+                  </button>
+                )}
+                <button type="button" onClick={onResetProducts} className="rounded-2xl border border-[#E6DDD4] bg-white px-3.5 py-2 text-xs font-bold text-slate-700 hover:border-[#9E7B66] flex items-center gap-1.5 cursor-pointer">
+                  <RotateCcw className="w-3.5 h-3.5" /><span>Reset Stok Default</span>
+                </button>
+              </div>
             </div>
 
             {/* Search, Sort & Count Bar */}
@@ -1241,6 +1273,15 @@ export default function AdminDashboardPage({
         {/* ═══════════════════ TAB: BOT TELEGRAM & WA ═══════════════════ */}
         {activeTab === 'bots' && <AdminBotsTab />}
       </main>
+
+      {showAddProductModal && onAddProduct && (
+        <AddProductModal
+          isOpen={showAddProductModal}
+          onClose={() => setShowAddProductModal(false)}
+          products={products}
+          onSubmitProduct={handleCreateManualProduct}
+        />
+      )}
     </div>
   );
 }

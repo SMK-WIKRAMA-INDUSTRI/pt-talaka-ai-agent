@@ -1171,6 +1171,8 @@ create policy "Allow anon insert profiles" on public.profiles for insert with ch
 
 drop policy if exists "Allow anon read products" on public.products;
 create policy "Allow anon read products" on public.products for select using (true);
+drop policy if exists "Allow anon insert products" on public.products;
+create policy "Allow anon insert products" on public.products for insert with check (true);
 drop policy if exists "Allow anon update products" on public.products;
 create policy "Allow anon update products" on public.products for update using (true);
 

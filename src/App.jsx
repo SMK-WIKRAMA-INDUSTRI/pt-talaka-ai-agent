@@ -51,6 +51,7 @@ import {
 import {
   createHandoffTicketInDb,
   createOrderInDb,
+  createProductInDb,
   fetchLiveProducts,
   fetchNotificationsFromDb,
   fetchOrdersFromDb,
@@ -626,7 +627,12 @@ export default function App() {
           return found ? { ...p, image: found.image } : p;
         });
         const missingFromDb = master.filter((item) => !dbSkuSet.has(item.sku));
-        setProducts([...synced, ...missingFromDb]);
+        setProducts((prev) => {
+          const localCustom = prev.filter(
+            (p) => !dbSkuSet.has(p.sku) && !masterBySku.has(p.sku)
+          );
+          return [...localCustom, ...synced, ...missingFromDb];
+        });
       }
     });
     return () => {
@@ -821,8 +827,31 @@ export default function App() {
 
   function handleResetProducts() {
     const fresh = cloneInitialProducts();
-    setProducts(fresh);
+    const freshSkuSet = new Set(fresh.map((p) => p.sku));
+    setProducts((prev) => {
+      const custom = prev.filter((p) => !freshSkuSet.has(p.sku));
+      return [...custom, ...fresh];
+    });
     resetProductsInDb(fresh);
+  }
+
+  async function handleAddProduct(newProduct) {
+    const cleanSku = String(newProduct?.sku || '').trim().toUpperCase();
+    const alreadyExists = products.some(
+      (p) => String(p.sku || '').trim().toUpperCase() === cleanSku
+    );
+    if (alreadyExists) {
+      return { ok: false, error: `SKU "${cleanSku}" sudah terdaftar di katalog.` };
+    }
+
+    setProducts((prev) => [newProduct, ...prev]);
+    const dbRes = await createProductInDb(newProduct);
+    return {
+      ok: true,
+      product: newProduct,
+      syncedToDb: Boolean(dbRes?.syncedToDb),
+      error: dbRes?.error || '',
+    };
   }
 
   function handleUpdateProductStock(sku, color, size, delta) {
@@ -1403,6 +1432,7 @@ export default function App() {
         products={products}
         onUpdateStock={handleUpdateProductStock}
         onResetProducts={handleResetProducts}
+        onAddProduct={handleAddProduct}
         onGoHome={() => navigateTo('/')}
         onOpenLogin={() => navigateTo('/login')}
         onOrdersChanged={loadCustomerOrdersAndNotifs}
@@ -1452,7 +1482,6 @@ export default function App() {
         <LandingPage
           onScrollToChat={scrollToChat}
           onSelectSamplePrompt={handleSelectPromptFromLanding}
-          onOpenPresentation={() => navigateTo('/presentasi')}
           onOpenDocs={() => navigateTo('/docs')}
           onOpenAdmin={() => navigateTo('/admin')}
           onOpenMyOrders={handleOpenOrdersDrawer}
@@ -1464,6 +1493,7 @@ export default function App() {
           showExactStock={showExactStock}
           onUpdateStock={handleUpdateProductStock}
           onResetProducts={handleResetProducts}
+          onAddProduct={handleAddProduct}
           onAskProduct={handleAskProductFromCatalog}
           sizeProfile={sizeProfile}
           onOpenSizeProfile={() => setShowSizeProfileModal(true)}
